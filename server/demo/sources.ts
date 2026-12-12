@@ -338,3 +338,76 @@ export function buildDemoSources(orgId: string = DEMO_ORG_ID): SeedSourceInput[]
 
   return [...coreSources, ...gapSources, ...catalogSources];
 }
+
+export function buildValidatedLivePublicSources(orgId: string = DEMO_ORG_ID): SeedSourceInput[] {
+  const entries: Array<{
+    id: string;
+    name: string;
+    source_type: string;
+    url: string;
+    feed_url: string | null;
+    source_category: string;
+    authority_tier: string;
+  }> = [
+    {
+      id: "src_live_cleantechnica",
+      name: "CleanTechnica EV & Battery Feed (Live Public RSS)",
+      source_type: "rss",
+      url: "https://cleantechnica.com/",
+      feed_url: "https://cleantechnica.com/feed/",
+      source_category: "industry_website",
+      authority_tier: "named_reporting",
+    },
+    {
+      id: "src_live_electrek",
+      name: "Electrek EV & Battery Supply Feed (Live Public RSS)",
+      source_type: "rss",
+      url: "https://electrek.co/",
+      feed_url: "https://electrek.co/feed/",
+      source_category: "industry_website",
+      authority_tier: "named_reporting",
+    },
+    {
+      id: "src_live_electrive",
+      name: "electrive Electric Mobility Wire (Live Public RSS)",
+      source_type: "rss",
+      url: "https://www.electrive.com/",
+      feed_url: "https://www.electrive.com/feed/",
+      source_category: "industry_website",
+      authority_tier: "specialist_trade",
+    },
+    {
+      id: "src_live_bis_html",
+      name: "Bureau of Indian Standards Portal (Live Public HTML)",
+      source_type: "html",
+      url: "https://bis.gov.in/",
+      feed_url: null,
+      source_category: "regulation",
+      authority_tier: "official_government",
+    },
+  ];
+
+  return entries.map((e) => ({
+    id: orgId === DEMO_ORG_ID ? e.id : `${e.id}_${orgId}`,
+    organization_id: orgId,
+    name: e.name,
+    source_type: e.source_type,
+    url: e.url,
+    feed_url: e.feed_url,
+    language: "en",
+    source_category: e.source_category,
+    authority_tier: e.authority_tier,
+    enabled: 1,
+    poll_interval_minutes: 60,
+    etag: null,
+    last_modified: null,
+    last_cursor: null,
+    last_attempt_at: null,
+    last_success_at: null,
+    last_new_item_at: null,
+    last_error: null,
+    consecutive_failures: 0,
+    status_mode: "live_public",
+    is_demo_data: 0,
+  }));
+}

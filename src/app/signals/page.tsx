@@ -18,9 +18,11 @@ interface ArticleView {
   translated_summary: string | null;
   published_at: string | null;
   first_seen_at: string;
+  fetched_at: string;
   extraction_status: string;
   extraction_quality: string;
   is_paywalled: number;
+  is_demo_data: number;
 }
 
 export default function LiveSignalsPage() {
@@ -192,7 +194,10 @@ export default function LiveSignalsPage() {
                     <strong style={{ fontSize: 14 }}>
                       {isHindi && !showOrig && a.translated_title ? a.translated_title : a.title}
                     </strong>
-                    <div style={{ display: "flex", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <span className={`badge ${a.is_demo_data === 0 ? "badge-green" : "badge-amber"}`}>
+                        {a.is_demo_data === 0 ? "Live Source" : "Synthetic Demo"}
+                      </span>
                       <span className="badge badge-slate">{a.source_name}</span>
                       <span className="badge badge-blue">Lang: {a.original_language}</span>
                       <span className="badge badge-slate">Quality: {a.extraction_quality}</span>
@@ -204,10 +209,28 @@ export default function LiveSignalsPage() {
                       ? a.translated_summary
                       : a.body_text.slice(0, 260) + (a.body_text.length > 260 ? "..." : "")}
                   </p>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--ink-muted)" }}>
-                    <span>
-                      Published: {a.published_at ? formatIst(a.published_at) : "Unknown"} · First seen: {formatIst(a.first_seen_at)}
-                    </span>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12, color: "var(--ink-muted)" }}>
+                    <div>
+                      <div>
+                        Published: {a.published_at ? formatIst(a.published_at) : "Unknown"} · Ingested:{" "}
+                        {formatIst(a.fetched_at || a.first_seen_at)}
+                      </div>
+                      <div className="mono" style={{ fontSize: 11, marginTop: 2 }}>
+                        Source URL:{" "}
+                        {a.is_demo_data === 0 && !a.canonical_url.includes("demo.signalbrief.local") ? (
+                          <a
+                            href={a.canonical_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ color: "var(--accent)", textDecoration: "underline" }}
+                          >
+                            {a.canonical_url}
+                          </a>
+                        ) : (
+                          <span>{a.canonical_url} (illustrative fixture URL)</span>
+                        )}
+                      </div>
+                    </div>
                     {isHindi && (
                       <button
                         type="button"

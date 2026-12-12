@@ -49,12 +49,26 @@ export function canonicalizeUrl(rawUrl: string): string {
   return parsed.toString();
 }
 
+function decodeBasicHtmlEntities(input: string): string {
+  return input
+    .replace(/&#0*38;|&amp;/gi, "&")
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&#8216;|&#8217;/gi, "'")
+    .replace(/&#8220;|&#8221;|&quot;/gi, '"')
+    .replace(/&#8211;/gi, "–")
+    .replace(/&#8212;/gi, "—")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&nbsp;/gi, " ");
+}
+
 export function cleanTextEncoding(raw: string): {
   text: string;
   hadEncodingArtifacts: boolean;
 } {
   const hadReplacement = raw.includes("\uFFFD") || raw.includes("\u0000");
-  const normalized = raw
+  const decoded = decodeBasicHtmlEntities(raw);
+  const normalized = decoded
     .replace(/\u0000+/g, " ")
     .replace(/\uFFFD+/g, " ")
     .replace(/\r\n/g, "\n")

@@ -23,7 +23,7 @@ import { extractClaimsFromArticle, detectHeadlineBodyMismatch } from "../claims/
 import { findBestStoryMatch, isCorrectionLikeDocument } from "../clustering/clusterer.js";
 import { applyCorrectionTransaction } from "../corrections/engine.js";
 import { BACKGROUND_NOISE_ARTICLES, TUESDAY_DEMO_DOCUMENTS, type DemoFixtureDocument } from "../demo/fixtures.js";
-import { seedProfilesAndSources } from "../demo/seed.js";
+import { seedProfilesAndSources, seedValidatedLivePublicSources } from "../demo/seed.js";
 import { DEMO_ORG_ID } from "../demo/sources.js";
 import { extractPdfFromBuffer } from "../ingestion/adapters/pdf-adapter.js";
 import { persistRawDocument } from "../ingestion/service.js";
@@ -406,6 +406,7 @@ export async function loadDemoWorkspace(db: DatabaseSync, options: { reset?: boo
   }
 
   seedProfilesAndSources(db);
+  seedValidatedLivePublicSources(db, DEMO_ORG_ID);
 
   // Idempotency check: if demo morning briefing already exists and reset is false, return cleanly
   const existingStories = db

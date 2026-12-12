@@ -1,0 +1,146 @@
+{
+  "generatedAt": "2026-12-12T08:21:48.380Z",
+  "datasetName": "SignalBrief Fixed Tuesday EV Battery + Ambiguous Regulatory Evaluation Dataset",
+  "datasetDocumentCount": 14,
+  "durationMs": 1772,
+  "baselineName": "Generic Per-Article Extractive Summarization Baseline",
+  "baselineScore": {
+    "passed": 0,
+    "total": 10,
+    "ratePct": 0
+  },
+  "signalBriefScore": {
+    "passed": 10,
+    "total": 10,
+    "ratePct": 100
+  },
+  "byDimension": {
+    "duplicate_handling": {
+      "total": 2,
+      "baselinePassed": 0,
+      "signalBriefPassed": 2
+    },
+    "correction_handling": {
+      "total": 1,
+      "baselinePassed": 0,
+      "signalBriefPassed": 1
+    },
+    "evidence_quality": {
+      "total": 3,
+      "baselinePassed": 0,
+      "signalBriefPassed": 3
+    },
+    "business_relevance": {
+      "total": 2,
+      "baselinePassed": 0,
+      "signalBriefPassed": 2
+    },
+    "regulatory_extraction": {
+      "total": 2,
+      "baselinePassed": 0,
+      "signalBriefPassed": 2
+    }
+  },
+  "cases": [
+    {
+      "id": "BM-01",
+      "dimension": "duplicate_handling",
+      "testInputSummary": "2 Tuesday morning Voltara 8% reports (newsletter + portal)",
+      "expectedOutput": "Collapsed into 1 story cluster with 1 underlying anonymous source lineage",
+      "baselineActual": "2 separate summary bullets, 2 unlinked reports",
+      "baselinePassed": false,
+      "signalBriefActual": "1 story cluster, 1 independent lineage",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-02",
+      "dimension": "evidence_quality",
+      "testInputSummary": "EV TechWire headline \"Voltara confirms 8%\" vs body \"unnamed sources\"",
+      "expectedOutput": "Flags headline/body mismatch and prevents confirmed claim label",
+      "baselineActual": "Treats headline confirmation at face value without mismatch check",
+      "baselinePassed": false,
+      "signalBriefActual": "Missing evidence contains mismatch warning; evidence=Low",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-03",
+      "dimension": "correction_handling",
+      "testInputSummary": "6 PM Voltara trade bulletin revising 8% -> 3% only below 1 MWh",
+      "expectedOutput": "Supersedes both 8% claims, extracts 3% (<1 MWh), preserves v1 + 8% history",
+      "baselineActual": "Outputs disconnected 8% and 3% bullets without claim supersession or briefing diff",
+      "baselinePassed": false,
+      "signalBriefActual": "superseded=2, active=Voltara LFP cell price increase is 3% (superseding 8% r, v1=amended",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-04",
+      "dimension": "evidence_quality",
+      "testInputSummary": "Kestrel 2x density press release (no cost/timeline) & 2W OEM rumour",
+      "expectedOutput": "Kestrel classified company_claim/Low; 2W OEM classified Unverified & watchlisted",
+      "baselineActual": "Generic summary omits company_claim & rumour epistemic status tags",
+      "baselinePassed": false,
+      "signalBriefActual": "Kestrel=Low; 2W OEM=Unverified",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-05",
+      "dimension": "evidence_quality",
+      "testInputSummary": "Hindi/Hinglish lithium report with ₹1,50,000 / Rajesh Kothari quote",
+      "expectedOutput": "Retains original Devanagari script and English translated summary",
+      "baselineActual": "Truncates first 2 sentences without explicit dual-language summary field",
+      "baselinePassed": false,
+      "signalBriefActual": "lang=hi, hasDevanagari=true, hasSummary=true",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-06",
+      "dimension": "business_relevance",
+      "testInputSummary": "Short Slack thread (#cell-quality VP-2611-C) vs long Kestrel PR",
+      "expectedOutput": "Safety watch VP-2611-C outranks Kestrel despite Low initial evidence",
+      "baselineActual": "Length-weighted top story: Draft Amendments to AIS-156 / IS 17855 Battery Pac",
+      "baselinePassed": false,
+      "signalBriefActual": "VP-2611-C=86.8/100 (safety_watch=1) vs Kestrel=32.6/100",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-07",
+      "dimension": "business_relevance",
+      "testInputSummary": "Same Voltara EV cell story scored for AgriCold Logistics (Cold-Chain)",
+      "expectedOutput": "Score drops sharply (< 20/100) for non-EV cold-chain company profile",
+      "baselineActual": "Company-agnostic summary assigns identical relevance regardless of profile",
+      "baselinePassed": false,
+      "signalBriefActual": "VoltPack=69.3/100 vs AgriCold=5.9/100",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-08",
+      "dimension": "regulatory_extraction",
+      "testInputSummary": "24-page Draft AIS-156 PDF (published 2026-12-01, 30 calendar days)",
+      "expectedOutput": "Draft status, Page 22 Clause 14.3, deterministic deadline 2026-12-31",
+      "baselineActual": "No page/clause extractor or deterministic date calculation",
+      "baselinePassed": false,
+      "signalBriefActual": "type=draft, deadline=2026-12-31, hasPage22=true",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-09",
+      "dimension": "regulatory_extraction",
+      "testInputSummary": "Ambiguous wording: \"Comments may be submitted shortly after review\"",
+      "expectedOutput": "Abstains cleanly (commentDeadline=null, confidence=unclear)",
+      "baselineActual": "Does not verify or abstain on ungrounded deadline phrases",
+      "baselinePassed": false,
+      "signalBriefActual": "deadline=null, confidence=unclear",
+      "signalBriefPassed": true
+    },
+    {
+      "id": "BM-10",
+      "dimension": "duplicate_handling",
+      "testInputSummary": "3 failed/paywalled/unconfigured sources + 12 ingested docs -> stories",
+      "expectedOutput": "Prioritizes 12 docs into deduplicated stories and surfaces 3 visible monitoring gaps",
+      "baselineActual": "Ignores source health outages completely",
+      "baselinePassed": false,
+      "signalBriefActual": "12 docs -> 11 morning stories; gaps=3",
+      "signalBriefPassed": true
+    }
+  ]
+}

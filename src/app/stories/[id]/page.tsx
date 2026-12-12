@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, GitCommit } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, FileText, GitCommit, ShieldCheck } from "lucide-react";
 import { useSignalBrief } from "@/lib/ui-context";
-import { ClaimStatusBadge, EvidenceBadge, StatusBadge, formatIst } from "@/components/Badges";
+import { ActionBadge, ClaimStatusBadge, EvidenceBadge, StatusBadge, formatIst } from "@/components/Badges";
 
 interface StoryDetailPayload {
   story: {
@@ -19,7 +19,9 @@ interface StoryDetailPayload {
     evidence_label: string;
     evidence_explanation: string;
     recommended_action: string;
+    urgency: string;
     safety_watch: number;
+    is_demo_data: number;
     first_seen_at: string;
     last_updated_at: string;
   };
@@ -34,6 +36,9 @@ interface StoryDetailPayload {
     original_language: string;
     translated_summary: string | null;
     published_at: string | null;
+    first_seen_at: string;
+    fetched_at: string;
+    is_demo_data: number;
   }>;
   claims: Array<{
     id: string;
@@ -48,7 +53,9 @@ interface StoryDetailPayload {
     claim_id: string;
     article_id: string;
     article_title: string;
+    canonical_url: string;
     source_name: string;
+    authority_tier: string;
     quoted_text: string;
     page_number: number | null;
     section_heading: string | null;
@@ -83,6 +90,14 @@ interface StoryDetailPayload {
   missingEvidence: string[];
   independenceGroupCount: number;
   independenceGroups: string[];
+  evidenceGradingReason?: string;
+  decisionStructure?: {
+    facts: string[];
+    implications: string[];
+    recommendation: string;
+    assumptions: string[];
+    unknowns: string[];
+  };
 }
 
 const FEEDBACK_OPTIONS = [
@@ -99,13 +114,20 @@ export default function StoryDetailPage() {
   const params = useParams<{ id: string }>();
   const { orgId, refreshTick, triggerRefresh } = useSignalBrief();
   const [detail, setDetail] = useState<StoryDetailPayload | null>(null);
+  const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!params?.id) return;
     fetch(`/api/stories/${encodeURIComponent(params.id)}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setDetail(d));
+      .then((d: StoryDetailPayload | null) => {
+        setDetail(d);
+        if (d?.claims && d.claims.length > 0) {
+          const active = d.claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted");
+          setSelectedClaimId((prev) => (prev && d.claims.some((c) => c.id === prev) ? prev : (active ?? d.claims[0]!).id));
+        }
+      });
   }, [params?.id, refreshTick]);
 
   async function sendFeedback(feedbackType: string) {
@@ -131,6 +153,12 @@ export default function StoryDetailPage() {
     );
   }
 
+  const selectedClaim = detail.claims.find((c) => c.id === selectedClaimId) ?? detail.claims[0] ?? null;
+  const selectedClaimEvidence = selectedClaim
+    ? detail.evidence.filter((e) => e.claim_id === selectedClaim.id)
+    : [];
+  const lowConfidence = detail.story.evidence_label === "Low" || detail.story.evidence_label === "Unverified";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div>
@@ -144,10 +172,14 @@ export default function StoryDetailPage() {
               <EvidenceBadge label={detail.story.evidence_label} />
               <StatusBadge status={detail.story.status} safetyWatch={detail.story.safety_watch === 1} />
               <span className="badge badge-blue">Relevance: {detail.story.relevance_score}/100</span>
+              <span className="badge badge-slate">Urgency: {detail.story.urgency.toUpperCase()}</span>
               <span className="badge badge-slate">
                 {detail.articles.length} article(s) · {detail.independenceGroupCount} independent lineage(s)
               </span>
-              <span className="badge badge-slate">Action: {detail.story.recommended_action}</span>
+              <ActionBadge action={detail.story.recommended_action} />
+              <span className={`badge ${detail.story.is_demo_data === 0 ? "badge-green" : "badge-amber"}`}>
+                {detail.story.is_demo_data === 0 ? "LIVE PUBLIC SOURCE" : "ILLUSTRATIVE DEMO"}
+              </span>
             </div>
           </div>
         </div>
@@ -175,8 +207,13 @@ export default function StoryDetailPage() {
 
       <div className="grid-2">
         <section className="card">
-          <h2 className="section-title">Evidence Assessment & Source Independence</h2>
+          <h2 className="section-title">Evidence Assessment &amp; Source Independence</h2>
           <p style={{ fontSize: 13.5, marginTop: 0 }}>{detail.story.evidence_explanation}</p>
+          {detail.evidenceGradingReason && (
+            <div className="card-subtle" style={{ marginBottom: 10, fontSize: 12.5 }}>
+              <strong>Why {detail.story.evidence_label}:</strong> {detail.evidenceGradingReason}
+            </div>
+          )}
           <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginBottom: 10 }}>
             Independent Source Lineages: <strong>{detail.independenceGroupCount}</strong> (
             <span className="mono">{detail.independenceGroups.join(", ")}</span>)
@@ -212,14 +249,83 @@ export default function StoryDetailPage() {
         </section>
       </div>
 
+      {detail.decisionStructure && (
+        <section className="card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            <h2 className="section-title" style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+              <ShieldCheck size={17} color="var(--accent)" />
+              Structured Business Recommendation
+            </h2>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <span className="badge badge-slate">Urgency: {detail.story.urgency.toUpperCase()}</span>
+              <EvidenceBadge label={detail.story.evidence_label} />
+              <ActionBadge action={detail.decisionStructure.recommendation} />
+            </div>
+          </div>
+          {lowConfidence && (
+            <div className="alert-banner alert-amber" style={{ marginBottom: 12, boxShadow: "none" }}>
+              <span>
+                <strong>Confidence Safeguard ({detail.story.evidence_label} Evidence):</strong> SignalBrief does{" "}
+                <em>not</em> issue definitive commercial decisions on low-confidence or unverified claims—recommended step is
+                strictly controlled verification or monitoring.
+              </span>
+            </div>
+          )}
+          <div className="grid-2">
+            <div className="card-subtle">
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>VERIFIED FACTS</div>
+              <ul style={{ margin: "6px 0 0 18px", fontSize: 13 }}>
+                {detail.decisionStructure.facts.map((f, i) => (
+                  <li key={i}>{f}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="card-subtle">
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>IMPLICATIONS</div>
+              <ul style={{ margin: "6px 0 0 18px", fontSize: 13 }}>
+                {detail.decisionStructure.implications.length > 0 ? (
+                  detail.decisionStructure.implications.map((imp, i) => <li key={i}>{imp}</li>)
+                ) : (
+                  <li>No immediate operational shift required unless primary evidence changes.</li>
+                )}
+              </ul>
+            </div>
+            <div className="card-subtle">
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>ASSUMPTIONS</div>
+              <ul style={{ margin: "6px 0 0 18px", fontSize: 13 }}>
+                {detail.decisionStructure.assumptions.length > 0 ? (
+                  detail.decisionStructure.assumptions.map((a, i) => <li key={i}>{a}</li>)
+                ) : (
+                  <li>Evaluated strictly against the active company profile weights and product scope.</li>
+                )}
+              </ul>
+            </div>
+            <div className="card-subtle">
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>UNKNOWNS &amp; VERIFICATION GAPS</div>
+              <ul style={{ margin: "6px 0 0 18px", fontSize: 13 }}>
+                {(detail.decisionStructure.unknowns.length > 0 ? detail.decisionStructure.unknowns : detail.missingEvidence).map((u, i) => (
+                  <li key={i}>{u}</li>
+                ))}
+                {detail.decisionStructure.unknowns.length === 0 && detail.missingEvidence.length === 0 && (
+                  <li>No open evidence gaps logged.</li>
+                )}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="card">
-        <h2 className="section-title">Claims & Exact Source Evidence (Current & Superseded)</h2>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+          <h2 className="section-title" style={{ margin: 0 }}>Claims &amp; Exact Source Evidence (Click a Claim to Inspect Provenance)</h2>
+          <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>{detail.claims.length} claim(s) logged</span>
+        </div>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Status</th>
-                <th>Claim</th>
+                <th>Claim (Click to Inspect)</th>
                 <th>Applicability</th>
                 <th>Supporting / Qualifying Excerpt</th>
               </tr>
@@ -227,13 +333,22 @@ export default function StoryDetailPage() {
             <tbody>
               {detail.claims.map((c) => {
                 const evs = detail.evidence.filter((e) => e.claim_id === c.id);
+                const isSelected = selectedClaim?.id === c.id;
                 return (
-                  <tr key={c.id} style={{ opacity: c.claim_status === "superseded" ? 0.72 : 1 }}>
+                  <tr
+                    key={c.id}
+                    onClick={() => setSelectedClaimId(c.id)}
+                    style={{
+                      cursor: "pointer",
+                      opacity: c.claim_status === "superseded" ? 0.78 : 1,
+                      background: isSelected ? "#eff6ff" : undefined,
+                    }}
+                  >
                     <td>
                       <ClaimStatusBadge status={c.claim_status} />
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{c.claim_text}</div>
+                      <div style={{ fontWeight: 600, color: isSelected ? "var(--accent-strong)" : undefined }}>{c.claim_text}</div>
                       {c.supersedes_claim_id && (
                         <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>
                           Supersedes: {c.supersedes_claim_id}
@@ -267,6 +382,43 @@ export default function StoryDetailPage() {
             </tbody>
           </table>
         </div>
+
+        {selectedClaim && (
+          <div className="card-subtle" style={{ marginTop: 14, borderColor: "#bfdbfe" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+              <strong style={{ fontSize: 13 }}>Selected Claim Provenance: {selectedClaim.claim_text}</strong>
+              <ClaimStatusBadge status={selectedClaim.claim_status} />
+            </div>
+            {selectedClaimEvidence.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>No supporting excerpts attached to this claim.</div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {selectedClaimEvidence.map((e) => (
+                  <div key={e.id} style={{ fontSize: 12.5, background: "#ffffff", padding: 10, borderRadius: 8, border: "1px solid var(--border)" }}>
+                    <div>&ldquo;{e.quoted_text}&rdquo;</div>
+                    <div style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 8, fontSize: 11.5, color: "var(--ink-muted)" }}>
+                      <span>Source: <strong>{e.source_name}</strong> ({e.authority_tier})</span>
+                      <span>Lineage: <span className="mono">{e.source_independence_group}</span></span>
+                      {e.upstream_origin && <span>Upstream Origin: {e.upstream_origin}</span>}
+                      {e.canonical_url && !e.canonical_url.includes("demo.signalbrief.local") ? (
+                        <a
+                          href={e.canonical_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: "var(--accent)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}
+                        >
+                          <ExternalLink size={11} /> Original URL
+                        </a>
+                      ) : (
+                        <span className="mono">URL: {e.canonical_url} (synthetic fixture)</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <div className="grid-2">
@@ -296,7 +448,18 @@ export default function StoryDetailPage() {
                   <span className="badge badge-slate">{a.relationship_type}</span>
                 </div>
                 <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
-                  {a.source_name} ({a.authority_tier}) · {a.published_at ? formatIst(a.published_at) : "Date unknown"}
+                  {a.source_name} ({a.authority_tier}) · Published:{" "}
+                  {a.published_at ? formatIst(a.published_at) : "Date unknown"} · Ingested:{" "}
+                  {formatIst(a.fetched_at || a.first_seen_at)}
+                </div>
+                <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 4 }}>
+                  {a.is_demo_data === 0 && !a.canonical_url.includes("demo.signalbrief.local") ? (
+                    <a href={a.canonical_url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", textDecoration: "underline" }}>
+                      {a.canonical_url}
+                    </a>
+                  ) : (
+                    <span>{a.canonical_url} (synthetic demo fixture)</span>
+                  )}
                 </div>
                 {a.translated_summary && (
                   <div style={{ fontSize: 12.5, marginTop: 6 }}>
@@ -307,7 +470,7 @@ export default function StoryDetailPage() {
             ))}
             {detail.regulatoryItems.length > 0 && (
               <Link href="/regulations" className="btn btn-primary btn-sm">
-                <FileText size={14} /> Open Regulatory Clause & Page Viewer
+                <FileText size={14} /> Open Regulatory Clause &amp; Page Viewer
               </Link>
             )}
           </div>

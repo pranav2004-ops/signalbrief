@@ -26,8 +26,9 @@ interface SourceRow {
 export default function SourceMonitorPage() {
   const { orgId, refreshTick, triggerRefresh } = useSignalBrief();
   const [sources, setSources] = useState<SourceRow[]>([]);
-  const [filter, setFilter] = useState<"all" | "gaps" | "healthy">("all");
+  const [filter, setFilter] = useState<"all" | "live" | "demo" | "gaps" | "healthy">("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [fetchingLiveAll, setFetchingLiveAll] = useState(false);
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [newType, setNewType] = useState("rss");
@@ -46,6 +47,8 @@ export default function SourceMonitorPage() {
 
   const filtered = sources.filter((s) => {
     const isGap = s.consecutive_failures > 0 || s.status_mode === "unavailable" || s.enabled === 0;
+    if (filter === "live" && s.is_demo_data !== 0) return false;
+    if (filter === "demo" && s.is_demo_data !== 1) return false;
     if (filter === "gaps" && !isGap) return false;
     if (filter === "healthy" && isGap) return false;
     if (typeFilter !== "all" && s.source_type !== typeFilter) return false;
@@ -125,6 +128,36 @@ export default function SourceMonitorPage() {
       }
     } finally {
       setManualLoading(false);
+    }
+  }
+
+  async function fetchAllLiveSources() {
+    const liveList = sources.filter((s) => s.is_demo_data === 0 && s.enabled === 1);
+    if (liveList.length === 0) {
+      setStatusMsg("No live public sources configured yet for this profile.");
+      return;
+    }
+    setFetchingLiveAll(true);
+    let totalNew = 0;
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const s of liveList) {
+        const res = await fetch(`/api/sources/${encodeURIComponent(s.id)}/run`, { method: "POST" });
+        const data = await res.json();
+        if (data.ok) {
+          okCount += 1;
+          totalNew += Number(data.insertedCount ?? 0);
+        } else {
+          failCount += 1;
+        }
+      }
+      setStatusMsg(
+        `Checked ${liveList.length} live public source(s): ${okCount} succeeded (${totalNew} new items ingested), ${failCount} failed.`,
+      );
+      triggerRefresh();
+    } finally {
+      setFetchingLiveAll(false);
     }
   }
 
@@ -273,9 +306,15 @@ export default function SourceMonitorPage() {
 
       <section className="card">
         <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button type="button" className={`btn btn-sm ${filter === "all" ? "btn-primary" : ""}`} onClick={() => setFilter("all")}>
               All ({sources.length})
+            </button>
+            <button type="button" className={`btn btn-sm ${filter === "live" ? "btn-primary" : ""}`} onClick={() => setFilter("live")}>
+              Live Public ({sources.filter((s) => s.is_demo_data === 0).length})
+            </button>
+            <button type="button" className={`btn btn-sm ${filter === "demo" ? "btn-primary" : ""}`} onClick={() => setFilter("demo")}>
+              Synthetic Demo ({sources.filter((s) => s.is_demo_data === 1).length})
             </button>
             <button type="button" className={`btn btn-sm ${filter === "healthy" ? "btn-primary" : ""}`} onClick={() => setFilter("healthy")}>
               Healthy
@@ -284,7 +323,16 @@ export default function SourceMonitorPage() {
               Monitoring Gaps / Errors
             </button>
           </div>
-          <select className="select" style={{ width: "auto" }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={fetchingLiveAll}
+              onClick={() => void fetchAllLiveSources()}
+            >
+              <Play size={13} /> {fetchingLiveAll ? "Fetching Live Feeds..." : "Fetch Live Public Sources"}
+            </button>
+            <select className="select" style={{ width: "auto" }} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="all">All Types</option>
             <option value="rss">RSS</option>
             <option value="html">HTML</option>
@@ -292,16 +340,17 @@ export default function SourceMonitorPage() {
             <option value="social">Social</option>
             <option value="slack_demo">Slack Demo</option>
             <option value="telegram">Telegram</option>
-          </select>
+            </select>
+          </div>
         </div>
 
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Source</th>
-                <th>Type / Mode</th>
-                <th>Last Success</th>
+                <th>Source &amp; Origin</th>
+                <th>Type / Provenance</th>
+                <th>Last Attempt / Success</th>
                 <th>Health / Latest Error</th>
                 <th>Actions</th>
               </tr>
@@ -311,13 +360,32 @@ export default function SourceMonitorPage() {
                 <tr key={s.id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{s.name}</div>
-                    <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>{s.url}</div>
+                    {s.is_demo_data === 0 && !s.url.includes("demo.signalbrief.local") ? (
+                      <a
+                        href={s.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mono"
+                        style={{ fontSize: 11, color: "var(--accent)", textDecoration: "underline" }}
+                      >
+                        {s.url}
+                      </a>
+                    ) : (
+                      <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>{s.url}</div>
+                    )}
                   </td>
                   <td>
                     <span className="badge badge-slate">{s.source_type}</span>{" "}
-                    <span className="badge badge-blue">{s.status_mode}</span>
+                    <span className={`badge ${s.is_demo_data === 0 ? "badge-green" : "badge-amber"}`}>
+                      {s.is_demo_data === 0 ? "LIVE PUBLIC" : "SYNTHETIC DEMO"}
+                    </span>
                   </td>
-                  <td style={{ fontSize: 12 }}>{s.last_success_at ? formatIst(s.last_success_at) : "Never"}</td>
+                  <td style={{ fontSize: 12 }}>
+                    <div>Success: {s.last_success_at ? formatIst(s.last_success_at) : "Never"}</div>
+                    <div style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                      Attempt: {s.last_attempt_at ? formatIst(s.last_attempt_at) : "Not run yet"}
+                    </div>
+                  </td>
                   <td>
                     {s.last_error ? (
                       <span style={{ color: "var(--red)", fontSize: 12 }}>

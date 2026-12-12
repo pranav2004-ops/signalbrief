@@ -153,33 +153,45 @@ npm run dev:eve
 
 ---
 
+## Real Public Sources vs. Synthetic Demo Fixtures
+
+SignalBrief separates **verified live public feeds** (`is_demo_data = 0`) from **synthetic demo fixtures** (`is_demo_data = 1`):
+
+| Group | Sources | Status & Purpose |
+| --- | --- | --- |
+| **Validated Live Public Feeds (4)** | `CleanTechnica` (`https://cleantechnica.com/feed/`), `Electrek` (`https://electrek.co/feed/`), `electrive` (`https://www.electrive.com/feed/`), `Bureau of Indian Standards` (`https://bis.gov.in/`) | Live-tested HTTP 200 RSS/HTML endpoints; fetchable on demand in **Source Monitor** (`Fetch Live Public Sources`) with optional OpenRouter semantic enrichment. *(Note: `pib.gov.in` RSS returned `HTTP 403` during live validation and is intentionally excluded.)* |
+| **Synthetic Tuesday Demo Dataset (50)** | `Voltara` trade newsletter/portal/bulletin, `Draft AIS-156` 24-page PDF, `Kestrel` PR, `2W OEM` rumour, Hindi lithium article, `#cell-quality VP-2611-C` Slack thread, `3` simulated outages/paywalls, plus `39` catalogued EV sources | Marked `SYNTHETIC DEMO` / `ILLUSTRATIVE DEMO DATA` across the UI so offline demos and tests remain 100% reproducible without presenting synthetic articles as real news. |
+
+---
+
 ## How to Load the Demo Workspace & Simulate the Correction
 
 1. Open **http://localhost:3000**.
 2. Click **"Load Demo Workspace"** in the top bar:
    - Seeds *VoltPack Systems Pvt. Ltd.* (Bengaluru EV battery-pack maker) and *AgriCold Logistics Pvt. Ltd.* (secondary non-EV profile).
-   - Populates 50 illustrative demo sources (including 3 realistic monitoring gaps).
-   - Ingests the morning Tuesday fixtures (Voltara 8% newsletter + Voltara "confirms" portal article, 24-page Draft AIS-156 PDF, Kestrel solid-state PR, 2W OEM rumour, Hindi lithium article, Slack VP-2611-C thermal thread, plus background noise) and generates **Morning Brief v1**.
-3. Open **Story Intelligence** -> click the Voltara story to see both morning reports grouped under **1 independent anonymous lineage** and the **Headline/Body Mismatch** warning.
-4. Open **Regulations** -> click **Jump to Page 22** (or **Open PDF (#page=22)**) to inspect Clause 14.3 and the deterministic `2026-12-31` deadline calculation.
+   - Populates 50 illustrative demo sources (including 3 realistic monitoring gaps) plus the 4 live-validated public sources.
+   - Ingests the morning Tuesday fixtures and generates **Morning Brief v1**.
+3. Open **Story Intelligence** -> click the Voltara story to inspect **1 independent anonymous lineage**, the **Headline/Body Mismatch** warning, clickable claims with verbatim excerpts, and the 5-part **Structured Business Recommendation** (`Facts`, `Implications`, `Recommendation`, `Assumptions`, `Unknowns`).
+4. Open **Regulations** -> click **Jump to Page 22** (or **Open PDF (#page=22)**) to inspect Clause 14.3, explicit deadline confidence, and the deterministic `2026-12-31` calculation.
 5. Click **"Simulate 6 PM Correction"** in the top bar:
-   - Ingests the evening `3% below 1 MWh` Voltara trade bulletin.
-   - Marks both prior `8%` claims as `superseded`, preserves **Morning Brief v1** with `"Correction received after this briefing"`, generates **Morning Brief v2** with side-by-side comparison, and surfaces a visible correction alert.
+   - Supersedes both prior `8%` claims (`superseded`), preserves **Morning Brief v1**, generates **Morning Brief v2** with side-by-side comparison, and surfaces a visible correction alert.
 
 ---
 
-## How to Run Tests & `eve` Evals
+## How to Run Tests, Baseline Benchmark & `eve` Evals
 
-Run TypeScript typechecking and all deterministic unit/adversarial tests (covers all 85 edge cases from `plan.md` Section 16):
+Run TypeScript typechecking, deterministic unit/adversarial tests (covers all 85 edge cases from `plan.md` Section 16 plus reliability gates), reproducible baseline benchmark, and `eve` evals:
 ```powershell
 npm run typecheck
 npm test
-```
-
-Run `eve` agent evaluations:
-```powershell
+npm run benchmark
 npm run eval
 ```
+
+### Measured Reproducible Benchmark (`evals/results/benchmark-report.md`)
+Evaluated across 14 fixed test inputs comparing **SignalBrief** against a **Generic Per-Article Extractive Summarization Baseline**:
+- **Generic Baseline:** `0/10` (`0%`) — fails to collapse repeated anonymous sources (`2` separate bullets), misses headline/body mismatch, loses `8% -> 3% (< 1 MWh)` supersession history, ranks long PRs above low-evidence thermal safety threads, ignores company profile mismatch, and cannot parse Page 22 Clause 14.3 / deterministic deadlines.
+- **SignalBrief Engine:** `10/10` (`100%`) across all 5 dimensions (`duplicate_handling` `2/2`, `correction_handling` `1/1`, `evidence_quality` `3/3`, `business_relevance` `2/2`, `regulatory_extraction` `2/2`).
 
 ---
 

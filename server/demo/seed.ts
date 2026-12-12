@@ -11,6 +11,7 @@ import {
 import { DEFAULT_RELEVANCE_WEIGHTS } from "../domain/types.js";
 import {
   buildDemoSources,
+  buildValidatedLivePublicSources,
   DEMO_ORG_ID,
   DEMO_USER_ID,
   SECONDARY_ORG_ID,
@@ -207,4 +208,20 @@ export function seedProfilesAndSources(db: DatabaseSync): {
       sourcesSeeded: demoSources.length,
     };
   });
+}
+
+export function seedValidatedLivePublicSources(db: DatabaseSync, orgId: string = DEMO_ORG_ID): number {
+  const ts = nowIso();
+  const liveSources = buildValidatedLivePublicSources(orgId);
+  for (const src of liveSources) {
+    const existing = db.prepare("SELECT id FROM sources WHERE id = ?").get(src.id);
+    if (!existing) {
+      upsertSource(db, {
+        ...src,
+        created_at: ts,
+        updated_at: ts,
+      });
+    }
+  }
+  return liveSources.length;
 }
