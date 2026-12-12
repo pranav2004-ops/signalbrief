@@ -1,27 +1,31 @@
 ---
-description: Procedure for evaluating claim provenance, source hierarchy, independent source lineages, headline-vs-body mismatches, numerical contradictions, and qualitative evidence grading.
+description: Use before stating whether any claim is true, confirmed, rumoured or disputed, and whenever two or more articles seem to report the same thing. Covers source independence, headline overstatement, conflicting figures and evidence labels.
 ---
 
-# Evidence Verification Skill
+# Evidence verification
 
-Use this procedure when assessing whether a claim is confirmed, reported, attributed, unverified, or disputed.
+Readers forward these findings to their CEO, so a claim must never sound stronger than its source.
 
-## 1. Source Hierarchy (Prior, Not Absolute)
-1. Official government notifications, gazettes, standards (`official_government`)
-2. Company filings and direct statements (`company_filing`)
-3. Named-source reporting and primary evidence (`named_reporting`)
-4. Specialist trade publications (`specialist_trade`)
-5. Analysts and industry experts (`analyst_expert`)
-6. Community / Slack / social threads (`community_social`)
-7. Anonymous claims (`anonymous`)
+## Procedure
+1. Get the stored claims and quotes (`get_claim_evidence` or `verify_claims`).
+2. Check every claim against its quote. The company, product, figure and condition must all appear in the quoted text or the article. If any does not, report an extraction problem and do not repeat the claim.
+3. Trace each article to where its information began. Articles that share an unnamed source, a press release or a wire story count as one source, however many outlets carry it.
+4. Compare the headline with the body. "Confirms" over "sources say" is an overstatement; say so.
+5. Keep different figures separate, each with its product, scope and date. A figure for another product is a different claim, not a conflict.
+6. Give one label and the reason for it.
 
-## 2. Independence Rule (Critical)
-- **A repeated claim is NOT independent corroboration.**
-- If multiple newsletters or portals cite `"unnamed sources"` or copy the same press release/wire story, group them into **one** `source_independence_group`.
-- Never report `"2 confirmations"` when two articles share the same anonymous upstream lineage.
+## Labels
+| Label | Use when |
+| --- | --- |
+| High | A primary official source, or two genuinely independent named sources |
+| Moderate | One named, accountable source with specifics |
+| Low | An interested party's own claim with no outside test, or a few informal observations |
+| Unverified | Anonymous or speculative, with nothing independent |
+| Disputed | Sources that are independent or authoritative disagree on the same fact |
 
-## 3. Headline/Body Mismatch & Numerical Conflicts
-- Compare headline strength (`"confirms"`, `"final"`, `"proven"`) against body text (`"unnamed sources"`, `"did not respond"`, `"draft"`, `"no third-party test"`).
-- When headline overstates body evidence, flag the mismatch explicitly and never repeat the headline's stronger claim as fact.
-- Retain conflicting numbers (`8%` vs `3%`, `all orders` vs `below 1 MWh`) with applicability and temporal scope; never average or blur them.
-- Assign qualitative labels only (`High`, `Moderate`, `Low`, `Unverified`, `Disputed`) — never invent fake percentage truth scores.
+## Report
+State the claim, the label, the number of independent sources, and what evidence would change the label.
+
+## Example
+Three sites say "Acme to close its Pune line", all citing one unnamed supplier.
+Answer: "Unverified. Three articles, one anonymous source. A statement from Acme or a second independent account would change this."

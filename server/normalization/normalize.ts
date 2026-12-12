@@ -154,49 +154,112 @@ export function extractIndianNumbersAndAmounts(text: string): Array<{
   return results;
 }
 
+const DEVANAGARI_CONSONANTS: Record<string, string> = {
+  "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+  "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+  "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+  "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+  "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+  "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+  "ष": "sh", "स": "s", "ह": "h",
+  "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+};
+
+const DEVANAGARI_VOWELS: Record<string, string> = {
+  "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo",
+  "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au",
+};
+
+const DEVANAGARI_MATRAS: Record<string, string> = {
+  "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "oo",
+  "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "्": "",
+  "ं": "n", "ँ": "n", "ः": "h",
+};
+
+function transliterateDevanagariWord(word: string): string {
+  const chars = Array.from(word);
+  let out = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    const next = chars[i + 1];
+    if (DEVANAGARI_VOWELS[ch]) {
+      out += DEVANAGARI_VOWELS[ch];
+      continue;
+    }
+    if (DEVANAGARI_CONSONANTS[ch]) {
+      out += DEVANAGARI_CONSONANTS[ch];
+      if (next === "ं" || next === "ँ") {
+        out += "an";
+        i += 1;
+      } else if (next && DEVANAGARI_MATRAS[next] !== undefined) {
+        out += DEVANAGARI_MATRAS[next];
+        i += 1;
+      } else if (i < chars.length - 1) {
+        out += "a";
+      }
+      continue;
+    }
+    if (DEVANAGARI_MATRAS[ch] !== undefined) {
+      out += DEVANAGARI_MATRAS[ch];
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+const HINDI_DOMAIN_GLOSSARY: Array<[RegExp, string]> = [
+  [/लिथियम कार्बोनेट/g, "lithium carbonate"],
+  [/लिथियम/g, "lithium"],
+  [/बैटरी पैक निर्माताओं/g, "battery pack makers"],
+  [/बैटरी सामग्री व्यापारी/g, "battery materials trader"],
+  [/बैटरी/g, "battery"],
+  [/पैक/g, "pack"],
+  [/निर्माताओं/g, "manufacturers"],
+  [/कीमतें|कीमतों|कीमत/g, "prices"],
+  [/तीन महीने के निचले स्तर पर|तीन महीने के निचले स्तर/g, "three-month low"],
+  [/तीन महीने/g, "three months"],
+  [/निचले स्तर/g, "low level"],
+  [/गिरावट|नरमी/g, "decline"],
+  [/बढ़ोतरी|उछाल/g, "increase"],
+  [/प्रस्ताव|मसौदा/g, "draft"],
+  [/मानक|नियम/g, "standard"],
+  [/सुरक्षा/g, "safety"],
+  [/राहत की उम्मीद/g, "cost relief expected"],
+  [/स्पॉट/g, "spot"],
+  [/सप्लाई बढ़ने/g, "higher supply"],
+  [/चीन से/g, "from China"],
+  [/मुंबई के/g, "Mumbai"],
+];
+
+function translateHindiTextDynamically(input: string): string {
+  let text = input;
+  for (const [pattern, replacement] of HINDI_DOMAIN_GLOSSARY) {
+    text = text.replace(pattern, replacement);
+  }
+  return text.replace(/[\u0900-\u097F]+/g, (word) => {
+    const t = transliterateDevanagariWord(word);
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  });
+}
+
 /**
- * Deterministic Hindi/Hinglish glossary summary helper used when no LLM API key is configured
- * or as a fast local pre-summary. Always preserves original Hindi text alongside.
+ * Translates/glosses Hindi/Hinglish text dynamically while retaining original Devanagari
+ * script in stored article fields. Never injects facts absent from the input.
  */
 export function buildDeterministicHindiSummary(title: string, body: string): {
   translatedTitle: string;
   translatedSummary: string;
 } {
+  const translatedTitle = translateHindiTextDynamically(title).replace(/\s+/g, " ").trim();
+  const translatedBody = translateHindiTextDynamically(body).replace(/\s+/g, " ").trim();
   const combined = `${title}\n${body}`;
-  const pctMatch = combined.match(/(\d+(?:\.\d+)?)\s*%/);
-  const pctNote = pctMatch ? ` (~${pctMatch[1]}% change)` : "";
-
-  const isLithiumLow =
-    combined.includes("लिथियम") && (combined.includes("निचले") || combined.includes("गिरावट") || combined.includes("नरमी"));
-
-  if (isLithiumLow) {
-    return {
-      translatedTitle: "Lithium prices hit three-month low, offering cost relief to battery pack makers",
-      translatedSummary:
-        `Hindi business daily report (summary; original Hindi preserved): Lithium carbonate spot prices fell to a 3-month low${pctNote} amid higher supply from China and elevated refining inventory, cited via Mumbai trader Rajesh Kothari with an accompanying price chart.`,
-    };
-  }
-
-  // Generic deterministic keyword gloss
-  const glossary: Array<[RegExp, string]> = [
-    [/लिथियम/g, "lithium"],
-    [/बैटरी/g, "battery"],
-    [/कीमतें|कीमत/g, "prices"],
-    [/तीन महीने/g, "three months"],
-    [/निचले स्तर/g, "low level"],
-    [/गिरावट|नरमी/g, "decline"],
-    [/प्रस्ताव|मसौदा/g, "draft"],
-    [/मानक/g, "standard"],
-  ];
-
-  let glossTitle = title;
-  for (const [pat, rep] of glossary) {
-    glossTitle = glossTitle.replace(pat, rep);
-  }
+  const pctMatch = combined.match(/(?<![\d.])(-?\d+(?:\.\d+)?)\s*%/);
+  const pctNote = pctMatch ? ` (${pctMatch[1]}% cited)` : "";
 
   return {
-    translatedTitle: `[Hindi source gloss] ${glossTitle}`,
-    translatedSummary: `Original Hindi content retained (${combined.slice(0, 180)}...).${pctNote}`,
+    translatedTitle: translatedTitle || `[Hindi source] ${title}`,
+    translatedSummary: `Translated gloss (original Hindi retained): ${translatedBody.slice(0, 260)}${pctNote}`,
   };
 }
 

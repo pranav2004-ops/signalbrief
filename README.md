@@ -28,7 +28,8 @@ Professionals tracking fast-moving industrial supply chains—such as EV battery
 - **Multilingual (Hindi / Hinglish) Preservation:** Retains original Devanagari title/body and Indian numeric formatting (`1,50,000`, `lakh`, `crore`, `₹`) alongside English summaries.
 - **Company-Aware Relevance Scoring (100-point configurable):** Separates 6-factor business relevance from qualitative evidence grades (`High`, `Moderate`, `Low`, `Unverified`, `Disputed`), supports transparent user feedback learning, and adapts cleanly to a second non-EV profile (*AgriCold Logistics*).
 - **Transparent Monitoring Gaps:** Surfaces failed, paywalled, or unconfigured sources visibly in Source Monitor and Morning Briefs rather than claiming "all quiet."
-- **Deterministic No-Key Demo Mode + Live OpenRouter Support:** Runs end-to-end with zero external keys via `eve/evals`'s `mockModel`, and seamlessly switches to live OpenRouter models (`nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free`) when `OPENROUTER_API_KEY` is configured.
+- **Scripted Offline Demo + Live OpenRouter Support:** Runs end-to-end with zero external keys or when OpenRouter quota is exhausted in **Scripted Offline Demo** mode (`eve/evals` deterministic `mockModel` querying live SQLite tool results), and switches automatically to live OpenRouter models (`nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free`) with live structured `generateObject` extraction when `OPENROUTER_API_KEY` is configured and within quota.
+- **Forwarded Correction Alerts & Telegram Schedule Handlers:** Tracks previously shared briefings/channel messages in `notification_outbox` (`forwarded_correction_alert`) whenever a later correction supersedes an earlier figure, and executes real schedule `run` handlers (`agent/schedules/*.ts`) that poll enabled live sources, generate updated briefs, and optionally deliver digests/alerts to Telegram.
 
 ---
 
@@ -70,8 +71,8 @@ SignalBrief uses **Vercel `eve` (`^1.11.0`)**—not LangChain, LangGraph, or Cre
 | **18 Typed Zod Tools** | `agent/tools/*.ts` | Strict input/output schemas for ingestion, clustering, claim verification, correction tracking, regulatory analysis, relevance scoring, briefing generation, history search, feedback, and preferences. |
 | **4 Isolated Specialist Subagents** | `agent/subagents/*/` | `source-analyst`, `regulatory-analyst`, `verification-analyst`, and `impact-analyst`—each explicitly declares its own `agent.ts`, `instructions.md`, scoped `tools/`, and `skills/` (zero implicit inheritance). |
 | **Human-in-the-Loop Approval** | `agent/tools/request_external_share_approval.ts` | Uses `approval: always()` from `eve/tools/approval` so external CEO/Slack/email sharing always pauses for explicit human approval. |
-| **3 Cron Schedules + Dev Dispatch** | `agent/schedules/*.ts` | `morning-briefing` (`0 8 * * 1-5` IST), `monitoring-cycle` (`*/30 * * * *` IST), and `weekly-trend-review` (`30 8 * * 1` IST), locally triggerable via `POST /eve/v1/dev/schedules/:id` and the UI **Run Now** buttons. |
-| **Repeatable Agent Evals** | `evals/signalbrief-core.eval.ts` | 10 `defineEval` scenarios (39 gated assertions) covering deduplication, Voltara correction, Page 22 regulation, Kestrel low-rank, OEM rumour, safety watch, Hindi preservation, source outages, prompt injection, and HITL approval. |
+| **3 Cron Schedules + Handler Execution** | `agent/schedules/*.ts`, `server/schedules/runner.ts` | `morning-briefing` (`0 8 * * 1-5` IST), `monitoring-cycle` (`*/30 * * * *` IST), and `weekly-trend-review` (`30 8 * * 1` IST) use `run` handlers executing `executeScheduledCycle` (polls live sources, runs intelligence pipeline, creates briefings, and delivers to Telegram if configured). |
+| **Repeatable Agent Evals (`eval` & `eval:live`)** | `evals/signalbrief-core.eval.ts`, `evals/evals.config.ts` | 13 `defineEval` scenarios (`53` gated assertions) covering Tuesday demo + unseen Day-2 generalization (`Zentrix 11% -> 4%`, `Voltara NMC 13%` vs `LFP 3%`, `Helios Sodium-Ion 18% -> 5%`), runnable in Scripted Offline Demo (`npm run eval`) or live against OpenRouter (`npm run eval:live`). |
 | **Next.js Integration** | `next.config.ts`, `src/app/ask/page.tsx` | Embeds `eve` via `withEve` (`eve/next`) and streams conversations & HITL approvals in React via `useEveAgent` (`eve/react`). |
 
 ---
@@ -133,6 +134,8 @@ See `.env.example` for safe placeholder structure (never commit or share `.env.l
 - `SIGNALBRIEF_DEMO_MODE` — Demo mode flag (`true`)
 - `DATABASE_URL` — SQLite path (`file:./data/signalbrief.db`)
 - `TESSERACT_PATH` — Optional path to local Tesseract binary for scanned PDFs
+- `TELEGRAM_BOT_TOKEN` — *(Optional)* Telegram bot token for scheduled morning/monitoring digest & correction delivery
+- `TELEGRAM_CHAT_ID` — *(Optional)* Target Telegram chat ID for scheduled delivery
 
 ---
 
@@ -180,18 +183,15 @@ SignalBrief separates **verified live public feeds** (`is_demo_data = 0`) from *
 
 ## How to Run Tests, Baseline Benchmark & `eve` Evals
 
-Run TypeScript typechecking, deterministic unit/adversarial tests (covers all 85 edge cases from `plan.md` Section 16 plus reliability gates), reproducible baseline benchmark, and `eve` evals:
+Run TypeScript typechecking, deterministic unit/adversarial/unseen-data tests (26 tests across 6 suites covering all 85 edge cases from Section 16, unseen entities `Zentrix 11% -> 4%` & `Helios 18% -> 5%`, `Voltara NMC 13%` isolation, forwarded share alerts, and schedule handlers), and `eve` evals:
 ```powershell
 npm run typecheck
 npm test
-npm run benchmark
-npm run eval
+npm run eval       # Scripted Offline Demo (13/13 evals, 53 gates)
+npm run eval:live  # Live OpenRouter API run (requires OPENROUTER_API_KEY + available quota)
 ```
 
-### Measured Reproducible Benchmark (`evals/results/benchmark-report.md`)
-Evaluated across 14 fixed test inputs comparing **SignalBrief** against a **Generic Per-Article Extractive Summarization Baseline**:
-- **Generic Baseline:** `0/10` (`0%`) — fails to collapse repeated anonymous sources (`2` separate bullets), misses headline/body mismatch, loses `8% -> 3% (< 1 MWh)` supersession history, ranks long PRs above low-evidence thermal safety threads, ignores company profile mismatch, and cannot parse Page 22 Clause 14.3 / deterministic deadlines.
-- **SignalBrief Engine:** `10/10` (`100%`) across all 5 dimensions (`duplicate_handling` `2/2`, `correction_handling` `1/1`, `evidence_quality` `3/3`, `business_relevance` `2/2`, `regulatory_extraction` `2/2`).
+> **Note on Evaluation Scope & Live Quota:** `npm run eval` uses deterministic Scripted Offline Demo responses wired to live SQLite tools (`13/13` passed, `53/53` gates). `npm run eval:live` routes directly to OpenRouter (`nvidia/nemotron-3.5-lightning:free`) without silent fallback—on our verification run when the test key hit OpenRouter's `free-models-per-day` limit, `eval:live` transparently reported `0/13` (`MODEL_CALL_FAILED`) rather than masking failure with mock output. `npm run benchmark` runs a local structural baseline comparison script (`evals/benchmark-baseline.ts`) against raw first-two-sentence summarization; see source code for the exact fixed rules checked.
 
 ---
 

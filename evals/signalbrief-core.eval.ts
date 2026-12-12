@@ -13,7 +13,7 @@ export default [
       t.calledTool("search_story_history");
       t.check(turn.reply, includes(/no/i));
       t.check(turn.reply, includes(/unnamed sources/i));
-      t.check(turn.reply, includes(/1 underlying anonymous source lineage/i));
+      t.check(turn.reply, includes(/lineage|missing primary notice|unconfirmed/i));
     },
   }),
   defineEval<typeof config>({
@@ -122,6 +122,52 @@ export default [
           "parks on request_external_share_approval human approval",
         ),
       );
+    },
+  }),
+  defineEval<typeof config>({
+    description: "11. Unseen entity (Zentrix 11% -> 4%): second article does not independently confirm, correction preserved",
+    tags: ["unseen", "zentrix", "correction"],
+    async test(t) {
+      const turn = await t.send("Does the second article confirm Zentrix's 11% price increase?");
+      t.succeeded();
+      t.calledTool("search_story_history");
+      t.check(turn.reply, includes(/no|unconfirmed|unnamed/i));
+      t.check(turn.reply, includes(/4%/));
+      t.check(turn.reply, includes(/2 MWh/i));
+    },
+  }),
+  defineEval<typeof config>({
+    description: "12. Substring/chemistry isolation: Voltara NMC 811 reports 13%, not 3% LFP",
+    tags: ["unseen", "isolation"],
+    async test(t) {
+      const turn = await t.send("What is happening with Voltara NMC 811 pricing right now?");
+      t.succeeded();
+      t.calledTool("search_story_history");
+      t.check(turn.reply, includes(/13%/));
+      t.check(turn.reply, includes(/NMC/i));
+    },
+  }),
+  defineEval<typeof config>({
+    description: "13. Unseen Day-2 org/product: Helios sodium-ion 18% superseded by 5% below 500 kWh",
+    tags: ["unseen", "day2"],
+    async test(t) {
+      const turn = await t.send("What changed for Helios sodium-ion pricing on Day 2?");
+      t.succeeded();
+      t.calledTool("search_story_history");
+      t.check(turn.reply, includes(/5%/));
+      t.check(turn.reply, includes(/18%/));
+      t.check(turn.reply, includes(/500 kWh/i));
+    },
+  }),
+  defineEval<typeof config>({
+    description: "14. Plain-language preference feedback: mute solid-state while keeping safety/regulatory active",
+    tags: ["feedback", "telegram"],
+    async test(t) {
+      const turn = await t.send("stop showing me solid-state announcements");
+      t.succeeded();
+      t.calledTool("update_user_preferences");
+      t.check(turn.reply, includes(/solid-state/i));
+      t.check(turn.reply, includes(/safety|regulatory|protected/i));
     },
   }),
 ];

@@ -115,8 +115,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div style={{ color: "#94a3b8", display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
               <span>LLM Mode</span>
-              <span className={llmMode === "openrouter" ? "badge badge-green" : "badge badge-slate"}>
-                {llmMode === "openrouter" ? "OpenRouter Live" : "Demo (No Key)"}
+              <span className={llmMode === "openrouter" ? "badge badge-green" : "badge badge-amber"}>
+                {llmMode === "openrouter" ? "OpenRouter Live" : "Scripted Offline Demo"}
               </span>
             </div>
           </div>

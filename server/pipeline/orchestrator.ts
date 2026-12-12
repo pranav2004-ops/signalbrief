@@ -33,6 +33,7 @@ import { calculateBusinessRelevance } from "../ranking/scorer.js";
 import { extractRegulatoryItem } from "../regulatory/analyzer.js";
 import { assessStoryEvidence } from "../verification/verifier.js";
 import { generateMorningBriefing } from "../briefing/generator.js";
+import { enrichLiveIngestedStory, generateArticleSemanticEnrichment } from "../llm/enrichment.js";
 
 function inferCategory(text: string): string {
   const lower = text.toLowerCase();
@@ -139,6 +140,7 @@ export function processArticleIntoIntelligence(
       });
 
       const detail = getStoryDetail(db, match.storyId)!;
+      const previousEvidenceLabel = detail.story.evidence_label;
       const mismatchReasons = detail.articles
         .map((a) => detectHeadlineBodyMismatch(a.title, a.body_text))
         .filter((m) => m.mismatch && m.reason)
@@ -172,6 +174,38 @@ export function processArticleIntoIntelligence(
         safetyWatch: relevance.safetyWatch ? 1 : 0,
         lastUpdatedAt: ts,
       });
+
+      if (
+        previousEvidenceLabel !== evidenceAssess.label &&
+        (previousEvidenceLabel === "Unverified" || previousEvidenceLabel === "Low") &&
+        (evidenceAssess.label === "Moderate" ||
+          evidenceAssess.label === "High" ||
+          evidenceAssess.label === "Disputed")
+      ) {
+        const outcomeTag = evidenceAssess.label === "Disputed" ? "Disputed / Contradicted" : "Confirmed / Corroborated";
+        const transitionMsg = `${detail.story.title} moved from ${previousEvidenceLabel} to ${evidenceAssess.label} (${outcomeTag}) after receiving evidence from ${source?.name ?? article.source_id}. ${evidenceAssess.explanation}`;
+        appendStoryEvent(db, {
+          story_id: match.storyId,
+          event_type: "evidence_status_changed",
+          title: `Evidence moved: ${previousEvidenceLabel} -> ${evidenceAssess.label}`,
+          description: transitionMsg,
+          article_id: article.id,
+          occurred_at: ts,
+        });
+        db.prepare(
+          `INSERT INTO notification_outbox (id, organization_id, story_id, briefing_id, channel, recipient, subject, body, status, approval_metadata_json, created_at, updated_at)
+           VALUES (?, ?, ?, NULL, 'evidence_transition_alert', 'Rohan Mehta', ?, ?, 'pending_approval', ?, ?, ?)`,
+        ).run(
+          createId("notif"),
+          organizationId,
+          match.storyId,
+          `Evidence Updated (${previousEvidenceLabel} -> ${evidenceAssess.label}): ${detail.story.title}`,
+          transitionMsg,
+          JSON.stringify({ previousEvidenceLabel, newEvidenceLabel: evidenceAssess.label, articleId: article.id }),
+          ts,
+          ts,
+        );
+      }
 
       return {
         storyId: match.storyId,
@@ -501,4 +535,43 @@ export async function simulateEveningVoltaraCorrection(db: DatabaseSync): Promis
     },
     newBriefingId: newBriefing.id,
   };
+}
+
+export async function processArticleIntoIntelligenceAsync(
+  db: DatabaseSync,
+  organizationId: string,
+  article: ArticleRecord,
+  options: { useLlm?: boolean } = { useLlm: true },
+): Promise<{
+  storyId: string;
+  action: "created_story" | "merged_into_story" | "applied_correction" | "needs_review";
+  llmEnriched: boolean;
+}> {
+  if (!options.useLlm) {
+    const out = processArticleIntoIntelligence(db, organizationId, article);
+    return { ...out, llmEnriched: false };
+  }
+
+  const semantic = await generateArticleSemanticEnrichment(db, organizationId, article);
+  if (semantic?.isCorrection && semantic.matchedExistingStoryId) {
+    const matchedStory = db
+      .prepare("SELECT id FROM stories WHERE id = ? AND organization_id = ? LIMIT 1")
+      .get(semantic.matchedExistingStoryId, organizationId) as { id: string } | undefined;
+    if (matchedStory) {
+      applyCorrectionTransaction(db, {
+        storyId: matchedStory.id,
+        correctingArticle: article,
+      });
+      await enrichLiveIngestedStory(db, organizationId, matchedStory.id, article, semantic);
+      return { storyId: matchedStory.id, action: "applied_correction", llmEnriched: true };
+    }
+  }
+
+  const out = processArticleIntoIntelligence(db, organizationId, article);
+  if (semantic && out.action === "created_story") {
+    await enrichLiveIngestedStory(db, organizationId, out.storyId, article, semantic);
+    return { ...out, llmEnriched: true };
+  }
+
+  return { ...out, llmEnriched: Boolean(semantic) };
 }

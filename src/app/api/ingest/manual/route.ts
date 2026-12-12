@@ -7,8 +7,7 @@ import { buildManualDocument } from "@server/ingestion/adapters/manual-adapter";
 import { extractPdfFromBuffer, PdfAdapter, validatePdfUpload } from "@server/ingestion/adapters/pdf-adapter";
 import { RssAdapter } from "@server/ingestion/adapters/rss-adapter";
 import { persistRawDocument } from "@server/ingestion/service";
-import { enrichLiveIngestedStory } from "@server/llm/enrichment";
-import { processArticleIntoIntelligence } from "@server/pipeline/orchestrator";
+import { processArticleIntoIntelligenceAsync } from "@server/pipeline/orchestrator";
 
 export const runtime = "nodejs";
 
@@ -52,17 +51,13 @@ export async function POST(request: Request) {
       };
 
       const persisted = persistRawDocument(db, docWithPath);
-      const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-      const llmEnrichment =
-        clustered.action === "created_story"
-          ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-          : { enriched: false };
+      const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
       return NextResponse.json({
         ok: true,
         article: persisted.article,
         storyId: clustered.storyId,
         status: persisted.status,
-        llmEnriched: llmEnrichment.enriched,
+        llmEnriched: clustered.llmEnriched,
       });
     }
 
@@ -95,17 +90,13 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: res.error ?? "Failed to ingest URL" }, { status: 400 });
       }
       const persisted = persistRawDocument(db, res.documents[0]!);
-      const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-      const llmEnrichment =
-        clustered.action === "created_story"
-          ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-          : { enriched: false };
+      const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
       return NextResponse.json({
         ok: true,
         article: persisted.article,
         storyId: clustered.storyId,
         status: persisted.status,
-        llmEnriched: llmEnrichment.enriched,
+        llmEnriched: clustered.llmEnriched,
       });
     }
 
@@ -120,17 +111,13 @@ export async function POST(request: Request) {
       url: body.url,
     });
     const persisted = persistRawDocument(db, manualDoc);
-    const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-    const llmEnrichment =
-      clustered.action === "created_story"
-        ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-        : { enriched: false };
+    const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
     return NextResponse.json({
       ok: true,
       article: persisted.article,
       storyId: clustered.storyId,
       status: persisted.status,
-      llmEnriched: llmEnrichment.enriched,
+      llmEnriched: clustered.llmEnriched,
     });
   } catch (error) {
     return NextResponse.json(

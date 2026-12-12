@@ -22,6 +22,7 @@ interface BriefingItem {
   sourceLinks: Array<{ title: string; url: string; sourceName: string }>;
   safetyWatch: boolean;
   hasCorrection: boolean;
+  whatWouldChangeThis?: string | null;
 }
 
 interface BriefingRecordView {
@@ -96,6 +97,11 @@ function BriefingSection({ title, items }: { title: string; items: BriefingItem[
               <div style={{ color: "var(--ink-muted)", fontSize: 12.5 }}>
                 <strong>Evidence assessment:</strong> {item.evidenceExplanation}
               </div>
+              {item.whatWouldChangeThis && (
+                <div style={{ color: "var(--accent)", fontSize: 12.5 }}>
+                  <strong>What would change this:</strong> {item.whatWouldChangeThis}
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10, fontSize: 12 }}>
@@ -123,21 +129,86 @@ export default function MorningBriefPage() {
   const [recipient, setRecipient] = useState("CEO & Leadership Team");
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [pendingDraftId, setPendingDraftId] = useState<string | null>(null);
+  const [forwardedAlerts, setForwardedAlerts] = useState<
+    Array<{
+      id: string;
+      story_id: string | null;
+      recipient: string;
+      subject: string;
+      body: string;
+      draftFollowUpNote?: string;
+      created_at: string;
+    }>
+  >([]);
+  const [evidenceAlerts, setEvidenceAlerts] = useState<
+    Array<{ id: string; story_id: string | null; subject: string; body: string }>
+  >([]);
 
   useEffect(() => {
-    fetch(`/api/briefings?orgId=${encodeURIComponent(orgId)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        const list = (d.briefings ?? []) as BriefingRecordView[];
-        setBriefings(list);
-        if (list.length > 0) {
-          const current = list.find((b) => b.status === "current") ?? list[0]!;
-          setSelectedId(current.id);
-        } else {
-          setSelectedId("");
-        }
-      });
+    Promise.all([
+      fetch(`/api/briefings?orgId=${encodeURIComponent(orgId)}`).then((r) => r.json()),
+      fetch(`/api/outbox?orgId=${encodeURIComponent(orgId)}`).then((r) => r.json()),
+    ]).then(([d, outboxData]) => {
+      const list = (d.briefings ?? []) as BriefingRecordView[];
+      setBriefings(list);
+      if (list.length > 0) {
+        const current = list.find((b) => b.status === "current") ?? list[0]!;
+        setSelectedId(current.id);
+      } else {
+        setSelectedId("");
+      }
+      const items = (outboxData.items ?? []) as Array<{
+        id: string;
+        story_id: string | null;
+        channel: string;
+        recipient: string;
+        subject: string;
+        body: string;
+        approval_metadata_json?: string;
+        created_at: string;
+      }>;
+      setForwardedAlerts(
+        items
+          .filter((row) => row.channel === "forwarded_correction_alert")
+          .map((row) => {
+            let draftFollowUpNote: string | undefined;
+            try {
+              const meta = JSON.parse(row.approval_metadata_json ?? "{}") as { draftFollowUpNote?: string };
+              draftFollowUpNote = meta.draftFollowUpNote;
+            } catch {
+              draftFollowUpNote = undefined;
+            }
+            return { ...row, draftFollowUpNote };
+          }),
+      );
+      setEvidenceAlerts(items.filter((row) => row.channel === "evidence_transition_alert"));
+    });
   }, [orgId, refreshTick]);
+
+  async function queueFollowUpDraft(alert: {
+    story_id: string | null;
+    recipient: string;
+    subject: string;
+    draftFollowUpNote?: string;
+  }) {
+    if (!alert.draftFollowUpNote) return;
+    const res = await fetch("/api/outbox", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "create_draft",
+        organizationId: orgId,
+        storyId: alert.story_id ?? undefined,
+        channel: "email_ceo_digest",
+        recipient: alert.recipient,
+        subject: `Correction Follow-Up: ${alert.subject}`,
+        messageBody: alert.draftFollowUpNote,
+      }),
+    });
+    const data = await res.json();
+    setPendingDraftId(data.id ?? null);
+    setShareStatus(`CEO correction follow-up draft queued for explicit approval (id: ${data.id}).`);
+  }
 
   const active =
     briefings.find((b) => b.id === selectedId) ??
@@ -154,6 +225,7 @@ export default function MorningBriefPage() {
       body: JSON.stringify({
         action: "create_draft",
         organizationId: orgId,
+        briefingId: active.id,
         channel: "email_ceo_digest",
         recipient,
         subject: `SignalBrief Morning Brief v${active.version}`,
@@ -286,6 +358,44 @@ export default function MorningBriefPage() {
           </div>
         </form>
       )}
+
+      {forwardedAlerts.map((alert) => (
+        <div key={alert.id} className="alert-banner alert-red" data-testid="forwarded-correction-alert">
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>{alert.subject}</strong>
+              <div style={{ fontSize: 13, marginTop: 2, whiteSpace: "pre-line" }}>{alert.body}</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {alert.draftFollowUpNote && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void queueFollowUpDraft(alert)}>
+                <Send size={13} /> Queue Follow-Up Note
+              </button>
+            )}
+            {alert.story_id && (
+              <Link href={`/stories/${alert.story_id}`} className="btn btn-sm">
+                Inspect Corrected Story
+              </Link>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {evidenceAlerts.map((ev) => (
+        <div key={ev.id} className="alert-banner alert-blue" data-testid="evidence-transition-alert">
+          <div>
+            <strong>{ev.subject}</strong>
+            <div style={{ fontSize: 13, marginTop: 2 }}>{ev.body}</div>
+          </div>
+          {ev.story_id && (
+            <Link href={`/stories/${ev.story_id}`} className="btn btn-sm">
+              Inspect Updated Evidence
+            </Link>
+          )}
+        </div>
+      ))}
 
       {!active ? (
         <div className="card">

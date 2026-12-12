@@ -2,11 +2,13 @@ import { defineTool } from "eve/tools";
 import { z } from "zod";
 
 export default defineTool({
-  description: "Update organization profile preferences, briefing length, ignored topics, or relevance scoring weights.",
+  description:
+    "Update organization profile preferences, briefing length, ignored topics, plain-language topic feedback (e.g. 'stop showing me solid-state announcements'), or relevance scoring weights. Automatically re-scores stories for future briefings while protecting safety and regulatory alerts.",
   inputSchema: z.object({
     organizationId: z.string().min(1).default("org_voltpack_demo"),
     preferredBriefingLength: z.enum(["concise", "standard", "detailed"]).optional(),
     ignoredTopics: z.array(z.string()).optional(),
+    plainLanguageFeedback: z.string().optional().describe("Natural-language feedback such as 'stop showing me solid-state announcements'."),
     procurementProfile: z.string().optional(),
     weights: z
       .object({
@@ -23,11 +25,14 @@ export default defineTool({
     ok: z.boolean(),
     organizationId: z.string(),
     updatedFields: z.array(z.string()),
+    summary: z.string().optional(),
+    ignoredTopics: z.array(z.string()).optional(),
     error: z.string().optional(),
   }),
-  async execute({ organizationId, preferredBriefingLength, ignoredTopics, procurementProfile, weights }) {
+  async execute({ organizationId, preferredBriefingLength, ignoredTopics, plainLanguageFeedback, procurementProfile, weights }) {
     const { getDb } = await import("../../server/database/connection.js");
     const { appendAuditLog, getOrganization, nowIso } = await import("../../server/database/repositories.js");
+    const { applyPlainLanguagePreferenceFeedback, rescoreOrganizationStories } = await import("../../server/corrections/engine.js");
 
     const db = getDb();
     const org = getOrganization(db, organizationId);
@@ -35,6 +40,19 @@ export default defineTool({
 
     const updatedFields: string[] = [];
     const ts = nowIso();
+    let nlResultSummary: string | undefined;
+    let finalIgnoredTopics: string[] | undefined;
+
+    if (plainLanguageFeedback && plainLanguageFeedback.trim().length > 0) {
+      const res = applyPlainLanguagePreferenceFeedback(db, {
+        organizationId,
+        instruction: plainLanguageFeedback,
+      });
+      updatedFields.push("ignored_topics_json", "story_relevance_scores");
+      nlResultSummary = res.summary;
+      finalIgnoredTopics = res.ignoredTopics;
+    }
+
     if (preferredBriefingLength) {
       db.prepare("UPDATE organizations SET preferred_briefing_length = ?, updated_at = ? WHERE id = ?").run(
         preferredBriefingLength,
@@ -49,7 +67,9 @@ export default defineTool({
         ts,
         organizationId,
       );
-      updatedFields.push("ignored_topics_json");
+      rescoreOrganizationStories(db, organizationId);
+      updatedFields.push("ignored_topics_json", "story_relevance_scores");
+      finalIgnoredTopics = ignoredTopics;
     }
     if (procurementProfile) {
       db.prepare("UPDATE organizations SET procurement_profile = ?, updated_at = ? WHERE id = ?").run(
@@ -73,9 +93,15 @@ export default defineTool({
       event_type: "preferences_updated",
       entity_type: "organization",
       entity_id: organizationId,
-      details: { updatedFields },
+      details: { updatedFields, plainLanguageFeedback: plainLanguageFeedback ?? null },
     });
 
-    return { ok: true, organizationId, updatedFields };
+    return {
+      ok: true,
+      organizationId,
+      updatedFields,
+      summary: nlResultSummary ?? `Updated ${updatedFields.join(", ")}.`,
+      ignoredTopics: finalIgnoredTopics,
+    };
   },
 });

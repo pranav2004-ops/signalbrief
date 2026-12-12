@@ -1,24 +1,14 @@
 ---
-description: Procedure for classifying regulatory documents (draft, consultation, final, amendment, corrigendum, withdrawn), extracting exact page/clause citations, validating applicability, and calculating deadlines deterministically.
+description: Use for any regulation, standard, circular, gazette notice or regulatory PDF, and for any question about a clause, applicability or deadline.
 ---
 
-# Regulatory Analysis Skill
+# Regulatory analysis
 
-Use this procedure whenever a regulatory notice, standard, circular, or PDF is inspected or queried.
-
-## 1. Document Status First
-- Classify strictly using the document body into: `draft`, `consultation`, `final_notification`, `standard`, `amendment`, `corrigendum`, `circular`, `guideline`, `press_release`, `explanatory_note`, `withdrawn_superseded`, or `unknown`.
-- **Never** trust a sensationalised news headline calling a draft "final". Always check the document's own status header.
-
-## 2. Deterministic Deadline Rules
-- Use `analyse_regulation` or deterministic date calculation — never guess dates.
-- Relative deadlines ("within 30 calendar days of publication", "within 15 working days") MUST be anchored to the document's own `publication_date` / issue date, **never** the ingestion/upload date.
-- Explicitly state:
-  - Raw deadline wording from the notice
-  - Reference date used
-  - Calendar vs working day assumption
-  - If reference date or counting rule is missing, state: `"Deadline unclear — verify the original notice."`
-
-## 3. Page-Level & Clause Evidence
-- Cite exact `page_number`, `section_heading`, clause identifier (e.g., `Page 22, Clause 14.3`), and short verbatim excerpt.
-- If extraction used OCR or had unreadable pages, explicitly state extraction limitations and never give legal advice.
+## Procedure
+1. Run `analyse_regulation`.
+2. Take the status from the document itself, never from a news headline: `draft`, `consultation`, `final_notification`, `standard`, `amendment`, `corrigendum`, `circular`, `guideline`, `press_release`, `explanatory_note`, `withdrawn_superseded` or `unknown`.
+3. Quote a short excerpt with its page and clause. Check that the clause is on that page.
+4. Check scope and exemptions against the company's products. If unclear, say so.
+5. For a deadline, give the raw wording, the reference date and the counting rule. Count from the publication or issue date, never the date the file was fetched. If either is missing, say "Deadline unclear — verify the original notice."
+6. Report days remaining from today, or that the deadline has passed.
+7. Disclose unreadable or OCR pages. This is not legal advice.

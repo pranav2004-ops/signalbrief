@@ -47,8 +47,8 @@ export default function AskSignalBriefPage() {
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className={llmMode === "openrouter" ? "badge badge-green" : "badge badge-slate"}>
-            {llmMode === "openrouter" ? "OpenRouter Live" : "Demo Mode (No Key)"}
+          <span className={llmMode === "openrouter" ? "badge badge-green" : "badge badge-amber"}>
+            {llmMode === "openrouter" ? "OpenRouter Live" : "Scripted Offline Demo"}
           </span>
           {activeOrg && <span className="badge badge-blue">{activeOrg.name}</span>}
           <button type="button" className="btn btn-sm" onClick={() => agent.newSession()}>

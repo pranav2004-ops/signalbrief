@@ -29,6 +29,71 @@ export const ExtractedClaimSchema = z.object({
 
 export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;
 
+const ENTITY_STOP_WORDS = new Set([
+  "Trade", "Note", "Update", "Correction", "Clarification", "Corrigendum", "Notice",
+  "Battery", "Cell", "Cells", "Supply", "Weekly", "Daily", "India", "Industry",
+  "Sources", "According", "Meanwhile", "However", "Although", "Because", "Since",
+  "During", "Draft", "Amendments", "Amendment", "Standards", "Standard", "Regulation",
+  "Ministry", "Bureau", "Technical", "Committee", "Document", "Status", "Public",
+  "Consultation", "Published", "Comments", "Clause", "Section", "Page", "Annex",
+  "Social", "Analyst", "Post", "Internal", "Engineering", "Slack", "Thread", "Summary",
+  "Field", "Service", "Lead", "Seeing", "Independent", "Illustrative", "Demo", "Data",
+  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+  "January", "February", "March", "April", "May", "June", "July", "August",
+  "September", "October", "November", "December", "Orders", "Order", "Press", "Release",
+  "Electric", "Two", "Three", "Pack", "Packs", "Lithium", "Carbonate", "Spot",
+  "Bengaluru", "Pune", "Hosur", "Mumbai", "Gujarat", "Sanand", "Ningbo", "China",
+  "LFP", "NMC", "BMS", "EV", "OEM", "OEMs", "REESS", "MWh", "kWh", "Q1", "Q2", "Q3", "Q4",
+]);
+
+const PRODUCT_PATTERNS: Array<[RegExp, string]> = [
+  [/\bNMC(?:\s*811)?\b/i, "NMC"],
+  [/\bLFP\b/i, "LFP"],
+  [/\bsodium-ion\b/i, "sodium-ion"],
+  [/\bsolid-state\b/i, "solid-state"],
+  [/\blithium carbonate\b|लिथियम कार्बोनेट/i, "lithium carbonate"],
+  [/\bBMS\b/i, "BMS"],
+  [/\b2W\b|\btwo-wheeler\b/i, "2W packs"],
+];
+
+export function extractPrimaryEntity(title: string, body: string): string {
+  const codeMatch = `${title}\n${body}`.match(/\b(BIS-TED-\d+\/\d+-DRAFT|AIS-\d+|IS\s+\d+|VP-\d+-[A-Z])\b/);
+  if (codeMatch) {
+    return codeMatch[1]!.replace(/\s+/g, " ").trim();
+  }
+
+  // Prefer entity from title first, then opening lines of body
+  for (const segment of [title, body.slice(0, 320)]) {
+    const multiOrSingle = segment.matchAll(/\b([A-Z][A-Za-z0-9]{2,}(?:\s+(?:Cells|Energy|Motors|Packs|Systems|Mobility|Technologies|Industries))?)\b/g);
+    for (const m of multiOrSingle) {
+      const candidate = m[1]!.trim();
+      const firstWord = candidate.split(/\s+/)[0]!;
+      if (!ENTITY_STOP_WORDS.has(firstWord) && !ENTITY_STOP_WORDS.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  return title.split(/\s+/).slice(0, 3).join(" ").trim() || "Industry Entity";
+}
+
+export function extractProductToken(text: string): string | null {
+  for (const [pat, label] of PRODUCT_PATTERNS) {
+    if (pat.test(text)) return label;
+  }
+  return null;
+}
+
+export function extractPercentagesStrict(text: string): number[] {
+  const matches = Array.from(text.matchAll(/(?<![\d.])(-?\d+(?:\.\d+)?)\s*%/g));
+  const vals: number[] = [];
+  for (const m of matches) {
+    const n = Number(m[1]);
+    if (!Number.isNaN(n)) vals.push(n);
+  }
+  return vals;
+}
+
 export function detectHeadlineBodyMismatch(title: string, body: string): {
   mismatch: boolean;
   reason: string | null;
@@ -47,11 +112,87 @@ export function detectHeadlineBodyMismatch(title: string, body: string): {
       mismatch: true,
       reason: isDraftMismatch
         ? "Headline calls document final, but body identifies it as a draft consultation."
-        : "Headline asserts confirmation ('confirms'), but article body cites only unnamed sources with no primary supplier notice.",
+        : "Headline asserts confirmation ('confirms'), but article body cites only unnamed sources with no primary notice.",
     };
   }
 
   return { mismatch: false, reason: null };
+}
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40) || "entity";
+}
+
+function extractRevisionFigures(text: string): {
+  isCorrection: boolean;
+  currentPct: number | null;
+  replacesPct: number | null;
+} {
+  const pcts = extractPercentagesStrict(text);
+  const explicitCorrectionHeader =
+    /\b(correction notice|correction\s*&|corrigendum|erratum|retraction|clarification:|clarifying earlier|superseding|supersedes)\b/i.test(
+      text,
+    );
+  const replacementPhrase =
+    /\b(not\s+-?\d+(?:\.\d+)?%|instead of\s+-?\d+(?:\.\d+)?%|from\s+-?\d+(?:\.\d+)?%\s+to\s+-?\d+(?:\.\d+)?%|revised\s+(?:up|down)?\s*(?:to|at)\s+-?\d+(?:\.\d+)?%)/i.test(
+      text,
+    );
+  const isCorrection = explicitCorrectionHeader || replacementPhrase;
+
+  if (!isCorrection) {
+    return { isCorrection: false, currentPct: pcts[0] ?? null, replacesPct: null };
+  }
+
+  // Match "from X% to Y%" or "revised ... Y%" or "Y% (not X%)" or "Y% instead of X%"
+  const fromTo = text.match(/\bfrom\s+(-?\d+(?:\.\d+)?)\s*%\s+to\s+(-?\d+(?:\.\d+)?)\s*%/i);
+  if (fromTo) {
+    return { isCorrection: true, currentPct: Number(fromTo[2]), replacesPct: Number(fromTo[1]) };
+  }
+
+  const insteadOf = text.match(/(-?\d+(?:\.\d+)?)\s*%[^.\n]{0,40}\b(?:not|instead of|superseding)\s+(-?\d+(?:\.\d+)?)\s*%/i);
+  if (insteadOf) {
+    return { isCorrection: true, currentPct: Number(insteadOf[1]), replacesPct: Number(insteadOf[2]) };
+  }
+
+  const isTo = text.match(/\b(?:revised|adjusted|adjustment|is|now|actually|increase is|cut to)\s+(?:to\s+)?(-?\d+(?:\.\d+)?)\s*%/i);
+  const currentPct = isTo ? Number(isTo[1]) : (pcts.length >= 2 ? pcts[pcts.length - 1]! : pcts[0] ?? null);
+  const replacesPct = pcts.find((p) => p !== currentPct) ?? null;
+  return { isCorrection: true, currentPct, replacesPct };
+}
+
+function extractVolumeThreshold(text: string): {
+  thresholdMwh: number | null;
+  appliesBelowOnly: boolean;
+  conditionText: string | null;
+} {
+  const belowMatch = text.match(/(?:below|under|less than|<)\s*(\d+(?:\.\d+)?)\s*(MWh|kWh|tpa)(?:\s+per\s+(quarter|month|year))?/i);
+  if (belowMatch) {
+    const val = Number(belowMatch[1]);
+    const unit = belowMatch[2]!;
+    const mwh = unit.toLowerCase() === "kwh" ? val / 1000 : val;
+    const period = belowMatch[3] ? ` per ${belowMatch[3].toLowerCase()}` : "";
+    return {
+      thresholdMwh: mwh,
+      appliesBelowOnly: true,
+      conditionText: `Applies exclusively to orders below ${val} ${unit}${period}`,
+    };
+  }
+  const aboveMatch = text.match(/(?:above|over|>=)\s*(\d+(?:\.\d+)?)\s*(MWh|kWh|tpa)/i);
+  if (aboveMatch) {
+    const val = Number(aboveMatch[1]);
+    const unit = aboveMatch[2]!;
+    const mwh = unit.toLowerCase() === "kwh" ? val / 1000 : val;
+    return {
+      thresholdMwh: mwh,
+      appliesBelowOnly: false,
+      conditionText: `Applies to orders above ${val} ${unit}`,
+    };
+  }
+  return { thresholdMwh: null, appliesBelowOnly: false, conditionText: null };
 }
 
 export function inferUpstreamLineage(
@@ -62,62 +203,61 @@ export function inferUpstreamLineage(
   confidence: "confirmed" | "likely" | "unknown";
   evidenceType: string;
 } {
-  const text = `${article.title}\n${article.body_text}`.toLowerCase();
+  const combined = `${article.title}\n${article.body_text}`;
+  const lower = combined.toLowerCase();
+  const subject = extractPrimaryEntity(article.title, article.body_text);
+  const product = extractProductToken(combined) ?? "general";
+  const rev = extractRevisionFigures(combined);
+  const pctToken = rev.currentPct !== null ? `${String(rev.currentPct).replace(".", "_")}pct` : "nopct";
 
-  if (text.includes("voltara") && (text.includes("unnamed") || text.includes("sources say") || text.includes("sources familiar")) && text.includes("8%")) {
+  const hasUnnamed = /\b(unnamed|anonymous|sources say|sources familiar|rumour|chatter)\b/i.test(lower);
+  if (hasUnnamed && rev.currentPct !== null && !rev.isCorrection) {
     return {
-      group: "lineage_voltara_unnamed_distributor_8pct",
-      upstreamOrigin: "unnamed_voltara_distributor_sources",
+      group: `lineage_${slugify(subject)}_${slugify(product)}_${pctToken}_unnamed`,
+      upstreamOrigin: `unnamed_${slugify(subject)}_sources`,
       confidence: "likely",
       evidenceType: "unnamed_source_repeated",
     };
   }
 
-  if (text.includes("voltara") && (text.includes("correction") || text.includes("clarifying") || text.includes("3%"))) {
+  if (rev.isCorrection) {
     return {
-      group: "lineage_voltara_trade_bulletin_3pct",
-      upstreamOrigin: "voltara_commercial_trade_bulletin",
+      group: `lineage_${slugify(subject)}_${slugify(product)}_correction_${pctToken}`,
+      upstreamOrigin: `${slugify(subject)}_correction_bulletin`,
       confidence: "confirmed",
       evidenceType: "correction_bulletin",
     };
   }
 
-  if (text.includes("press release") || text.includes("announced") && text.includes("kestrel")) {
+  const batchMatch = combined.match(/\b(VP-\d+-[A-Z]|BATCH-[A-Z0-9-]+)\b/i);
+  if (batchMatch) {
+    const batchSlug = slugify(batchMatch[1]!);
     return {
-      group: `lineage_company_pr_${article.source_id}`,
-      upstreamOrigin: "kestrel_company_press_release",
-      confidence: "confirmed",
-      evidenceType: "company_press_release",
-    };
-  }
-
-  if (text.includes("bis-ted-27") || text.includes("ais-156") || text.includes("draft")) {
-    return {
-      group: "lineage_gov_bis_draft_2026",
-      upstreamOrigin: "bis_transport_engineering_division",
-      confidence: "confirmed",
-      evidenceType: "official_draft_document",
-    };
-  }
-
-  if (text.includes("vp-2611-c") || text.includes("#cell-quality")) {
-    return {
-      group: "lineage_internal_slack_vp2611c",
-      upstreamOrigin: "internal_field_and_qa_observations",
+      group: `lineage_internal_${batchSlug}`,
+      upstreamOrigin: `internal_field_and_qa_${batchSlug}`,
       confidence: "likely",
       evidenceType: "internal_engineering_thread",
     };
   }
 
-  // Generic press release / wire syndication detection
-  const wireMatch = text.match(/\b(pr newswire|business wire|ani|pti|reuters|press release)\b/i);
+  const docMatch = combined.match(/\b(BIS-TED-\d+\/\d+-DRAFT|AIS-\d+|IS\s+\d+)\b/i);
+  if (docMatch && /\b(draft|notification|clause|gazette|amendment|regulation)\b/i.test(lower)) {
+    return {
+      group: `lineage_gov_${slugify(docMatch[1]!)}`,
+      upstreamOrigin: `official_${slugify(docMatch[1]!)}`,
+      confidence: "confirmed",
+      evidenceType: "official_draft_document",
+    };
+  }
+
+  const wireMatch = combined.match(/\b(pr newswire|business wire|ani|pti|reuters|press release)\b/i);
   if (wireMatch) {
     const wire = wireMatch[1]!.toLowerCase().replace(/\s+/g, "_");
     return {
-      group: `lineage_syndicated_${wire}`,
-      upstreamOrigin: wire,
-      confidence: "likely",
-      evidenceType: "syndicated_wire",
+      group: `lineage_pr_${slugify(subject)}_${wire}`,
+      upstreamOrigin: `${slugify(subject)}_${wire}`,
+      confidence: "confirmed",
+      evidenceType: "company_press_release",
     };
   }
 
@@ -125,7 +265,7 @@ export function inferUpstreamLineage(
     group: `lineage_${article.source_id}_${article.id}`,
     upstreamOrigin: null,
     confidence: "unknown",
-    evidenceType: text.includes("unnamed") || text.includes("anonymous") ? "anonymous_claim" : "direct_article",
+    evidenceType: hasUnnamed ? "anonymous_claim" : "direct_article",
   };
 }
 
@@ -144,100 +284,37 @@ export function extractClaimsFromArticle(
   const mismatch = detectHeadlineBodyMismatch(article.title, article.body_text);
   const lineage = inferUpstreamLineage(article);
 
-  // 1. Voltara Correction (3%, < 1 MWh)
-  if (lower.includes("voltara") && (lower.includes("3%") || lower.includes("below 1 mwh"))) {
-    return [
-      ExtractedClaimSchema.parse({
-        claimText: "Voltara LFP cell price increase is 3% (superseding 8% reports) and applies only to orders below 1 MWh per quarter.",
-        subject: "Voltara Cells",
-        predicate: "price_adjustment",
-        claimType: "price_change",
-        claimStatus: "corrected",
-        value: {
-          percentage: 3,
-          product: "LFP cells",
-          threshold_mwh: 1,
-          applies_below_mwh_only: true,
-          replaces_percentage: 8,
-        },
-        applicabilityText: "Applies exclusively to spot/small-volume orders below 1 MWh per quarter",
-        validFrom: "2027-Q1",
-        validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /3%|below 1 mwh/i),
-        pageNumber: null,
-        sectionHeading: null,
-        paragraphIndex: 1,
-        evidenceType: lineage.evidenceType,
-        sourceIndependenceGroup: lineage.group,
-        upstreamOrigin: lineage.upstreamOrigin,
-        independenceConfidence: lineage.confidence,
-        headlineOverstatesBody: mismatch.mismatch,
-        headlineMismatchReason: mismatch.reason,
-      }),
-    ];
-  }
+  const subject = extractPrimaryEntity(article.title, article.body_text);
+  const product = extractProductToken(combined);
+  const rev = extractRevisionFigures(combined);
+  const threshold = extractVolumeThreshold(combined);
+  const hasUnnamed = /\b(unnamed|anonymous|sources say|sources familiar|allegedly|rumour|unverified|chatter)\b/i.test(lower);
+  const isRegulatory = /\b(ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|clause\s+\d+|notification no)\b/i.test(lower);
 
-  // 2. Voltara 8% morning rumour/report
-  if (lower.includes("voltara") && lower.includes("8%")) {
-    const status: ClaimStatus =
-      options.authorityTier === "official_government"
-        ? "confirmed_by_primary_source"
-        : "attributed";
+  // 1. Regulatory documents (clause / page extraction)
+  if (isRegulatory) {
+    const clauseMatch = combined.match(/\bClause\s+(\d+(?:\.\d+)*)\b/i);
+    const pageMatch = combined.match(/\bPage\s+(\d+)\b/i);
+    const isDraft = /\bdraft\b/i.test(lower);
     return [
       ExtractedClaimSchema.parse({
-        claimText: "Voltara LFP cell prices are reported via unnamed sources to rise by 8% next quarter (unconfirmed by Voltara).",
-        subject: "Voltara Cells",
-        predicate: "price_adjustment",
-        claimType: "price_change",
-        claimStatus: status,
-        value: {
-          percentage: 8,
-          product: "LFP cells",
-          applies_below_mwh_only: false,
-          source_attribution: "unnamed_sources",
-        },
-        applicabilityText: "Reported across LFP deliveries; tier applicability unconfirmed",
-        validFrom: "2027-Q1",
-        validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /unnamed|sources say|8%/i),
-        pageNumber: null,
-        sectionHeading: null,
-        paragraphIndex: 0,
-        evidenceType: lineage.evidenceType,
-        sourceIndependenceGroup: lineage.group,
-        upstreamOrigin: lineage.upstreamOrigin,
-        independenceConfidence: lineage.confidence,
-        headlineOverstatesBody: mismatch.mismatch,
-        headlineMismatchReason: mismatch.reason,
-      }),
-    ];
-  }
-
-  // 3. Draft Battery Safety Regulation PDF (Page 22)
-  if (lower.includes("ais-156") || lower.includes("is 17855") || lower.includes("clause 14.3")) {
-    return [
-      ExtractedClaimSchema.parse({
-        claimText:
-          "Draft AIS-156 / IS 17855 amendment proposes >= 1.5 mm cell thermal barrier spacing and 1 Hz BMS pre-warning telemetry for L1/L2/L5 packs below 15 kWh (Draft consultation; 30-day comment window).",
-        subject: "BIS / AIS-156 Draft Amendment",
-        predicate: "proposes_safety_standard",
-        claimType: "regulatory_draft",
+        claimText: firstMatchingSentence(article.body_text, /clause|proposes|thermal barrier|telemetry|mandatory/i) || article.title,
+        subject,
+        predicate: isDraft ? "proposes_regulatory_rule" : "enacts_regulatory_rule",
+        claimType: isDraft ? "regulatory_draft" : "regulatory_final",
         claimStatus: mismatch.mismatch ? "disputed" : "confirmed_by_primary_source",
         value: {
-          document_number: "BIS-TED-27/2026-DRAFT",
-          document_status: "draft",
-          comment_window_days: 30,
-          thermal_barrier_mm: 1.5,
-          bms_log_hz: 1,
-          capacity_threshold_kwh: 15,
+          document_status: isDraft ? "draft" : "final",
+          clause: clauseMatch ? clauseMatch[1] : null,
+          product,
         },
-        applicabilityText: "L1/L2 2W and L5 3W EV traction packs < 15 kWh; stationary storage > 50 kWh exempt",
-        validFrom: "2026-12-01",
+        applicabilityText: firstMatchingSentence(article.body_text, /L1\/L2|below \d+|exempt|applies/i) || null,
+        validFrom: article.published_at ?? null,
         validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /clause 14\.3|1\.5 mm|thermal barrier/i),
-        pageNumber: 22,
-        sectionHeading: "Section 14.3 — Thermal Propagation & BMS Telemetry Requirements",
-        paragraphIndex: 2,
+        quotedText: firstMatchingSentence(article.body_text, /clause|thermal barrier|telemetry|applies/i),
+        pageNumber: pageMatch ? Number(pageMatch[1]) : null,
+        sectionHeading: clauseMatch ? `Section ${clauseMatch[1]}` : null,
+        paragraphIndex: 1,
         evidenceType: "official_draft_document",
         sourceIndependenceGroup: lineage.group,
         upstreamOrigin: lineage.upstreamOrigin,
@@ -248,141 +325,153 @@ export function extractClaimsFromArticle(
     ];
   }
 
-  // 4. Kestrel solid-state press release
-  if (lower.includes("kestrel") && lower.includes("solid-state")) {
+  // 2. Price / percentage revision (explicit correction — works for Voltara 8%->3%, Zentrix 11%->4%, etc.)
+  if (rev.isCorrection && rev.currentPct !== null) {
+    const productPhrase = product ? `${product} ` : "";
+    const condPhrase = threshold.conditionText ? ` (${threshold.conditionText.replace(/^Applies/i, "applies")})` : "";
+    const replacePhrase = rev.replacesPct !== null ? ` (superseding ${rev.replacesPct}% reports)` : "";
     return [
       ExtractedClaimSchema.parse({
-        claimText:
-          "Kestrel Energy claims a lab solid-state cell prototype doubles 2W EV range, with no timeline, cost data, or independent third-party validation.",
-        subject: "Kestrel Energy",
-        predicate: "claims_technology_breakthrough",
-        claimType: "technology_claim",
-        claimStatus: "company_claim",
+        claimText: `${subject} ${productPhrase}price adjustment is ${rev.currentPct}%${replacePhrase}${condPhrase}.`.replace(/\s+/g, " "),
+        subject,
+        predicate: "price_adjustment",
+        claimType: "price_change",
+        claimStatus: "corrected",
         value: {
-          range_multiplier: 2,
-          chemistry: "solid-state",
-          commercial_timeline: null,
-          unit_cost_usd_kwh: null,
-          third_party_validated: false,
+          percentage: rev.currentPct,
+          product: product ?? "cells",
+          threshold_mwh: threshold.thresholdMwh,
+          applies_below_mwh_only: threshold.appliesBelowOnly,
+          replaces_percentage: rev.replacesPct,
         },
-        applicabilityText: "Laboratory bench prototype only; no commercial readiness data",
-        validFrom: null,
+        applicabilityText: threshold.conditionText ?? "Clarified in correction notice",
+        validFrom: article.published_at ?? null,
         validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /no commercial|no unit cost|double/i),
+        quotedText: firstMatchingSentence(article.body_text, new RegExp(`${rev.currentPct}%|below|revised|instead of`, "i")),
         pageNumber: null,
         sectionHeading: null,
         paragraphIndex: 1,
-        evidenceType: "company_press_release",
+        evidenceType: lineage.evidenceType,
         sourceIndependenceGroup: lineage.group,
         upstreamOrigin: lineage.upstreamOrigin,
-        independenceConfidence: "confirmed",
-        headlineOverstatesBody: true,
-        headlineMismatchReason: "Press release asserts breakthrough without timeline, cost metrics, or independent test data.",
-      }),
-    ];
-  }
-
-  // 5. Anonymous 2W OEM supplier drop rumour
-  if (lower.includes("2w oem") && (lower.includes("drop") || lower.includes("dropping"))) {
-    return [
-      ExtractedClaimSchema.parse({
-        claimText: "Anonymous social chatter alleges a top-3 2W EV OEM may drop an unnamed pack supplier over Q1 delivery slippage.",
-        subject: "Unnamed 2W EV OEM",
-        predicate: "alleged_supplier_change",
-        claimType: "market_rumour",
-        claimStatus: "unverified",
-        value: {
-          oem_named: false,
-          supplier_named: false,
-          reason_alleged: "Q1 delivery slippage",
-        },
-        applicabilityText: "Unverified social post; neither OEM nor vendor identified",
-        validFrom: null,
-        validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /no oem or supplier named|unverified|chatter/i),
-        pageNumber: null,
-        sectionHeading: null,
-        paragraphIndex: 0,
-        evidenceType: "anonymous_social_rumour",
-        sourceIndependenceGroup: lineage.group,
-        upstreamOrigin: null,
-        independenceConfidence: "unknown",
+        independenceConfidence: lineage.confidence,
         headlineOverstatesBody: mismatch.mismatch,
         headlineMismatchReason: mismatch.reason,
       }),
     ];
   }
 
-  // 6. Hindi Lithium Price Drop
-  if (lower.includes("लिथियम") || (lower.includes("lithium") && lower.includes("three-month low"))) {
+  // 3. Pricing / percentage increase/decrease report (works for Voltara 8%, Zentrix 11%, Voltara NMC 13%, etc.)
+  if (rev.currentPct !== null && /\b(price|prices|pricing|hike|increase|rise|rising|decline|drop|low|नरमी|कीमत)\b/i.test(combined)) {
+    const isDrop = /\b(decline|drop|low|fell|cut|नरमी|गिरावट)\b/i.test(combined);
+    const signedPct = isDrop && rev.currentPct > 0 ? -rev.currentPct : rev.currentPct;
+    const status: ClaimStatus =
+      options.authorityTier === "official_government"
+        ? "confirmed_by_primary_source"
+        : hasUnnamed
+          ? "attributed"
+          : "reported";
+    const productPhrase = product ? `${product} ` : "";
+    const attributionNote = hasUnnamed ? " via unnamed sources (unconfirmed)" : "";
     return [
       ExtractedClaimSchema.parse({
-        claimText:
-          "Lithium carbonate spot prices reached a 3-month low (~6.5% decline) amid higher supply from China, per Mumbai trader Rajesh Kothari and published price chart.",
-        subject: "Lithium Carbonate",
-        predicate: "spot_price_decline",
-        claimType: "commodity_price",
-        claimStatus: "reported",
+        claimText: `${subject} ${productPhrase}price ${isDrop ? "declined" : "reported to change"} by ${Math.abs(signedPct)}%${attributionNote}.`.replace(/\s+/g, " "),
+        subject,
+        predicate: isDrop ? "price_decline" : "price_adjustment",
+        claimType: isDrop ? "commodity_price" : "price_change",
+        claimStatus: status,
         value: {
-          percentage: -6.5,
-          period: "3-month low",
-          trader_quoted: "Rajesh Kothari (Mumbai)",
-          original_language: article.original_language,
+          percentage: signedPct,
+          product: product ?? "cells",
+          threshold_mwh: threshold.thresholdMwh,
+          applies_below_mwh_only: threshold.appliesBelowOnly,
+          source_attribution: hasUnnamed ? "unnamed_sources" : "named_reporting",
         },
-        applicabilityText: "Spot lithium carbonate input cost for LFP cell & pack manufacturers",
-        validFrom: "2026-12-12",
+        applicabilityText: threshold.conditionText ?? (hasUnnamed ? `Reported across ${product ?? "cell"} deliveries; tier applicability unconfirmed` : null),
+        validFrom: article.published_at ?? null,
         validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /लिथियम|6\.5%|राजेश कोठारी/i),
+        quotedText: firstMatchingSentence(article.body_text, new RegExp(`${Math.abs(signedPct)}%|unnamed|sources`, "i")),
         pageNumber: null,
         sectionHeading: null,
-        paragraphIndex: 1,
-        evidenceType: "named_trader_reporting",
+        paragraphIndex: 0,
+        evidenceType: lineage.evidenceType,
+        sourceIndependenceGroup: lineage.group,
+        upstreamOrigin: lineage.upstreamOrigin,
+        independenceConfidence: lineage.confidence,
+        headlineOverstatesBody: mismatch.mismatch,
+        headlineMismatchReason: mismatch.reason,
+      }),
+    ];
+  }
+
+  // 4. Company press release / technology claim lacking timeline/cost/third-party test
+  const isCompanyPr = options.authorityTier === "company_filing" || /\b(press release|prototype|claims to double|breakthrough)\b/i.test(lower);
+  const lacksValidation = /\b(no commercial|no unit cost|no independent|no third-party|lacks timeline)\b/i.test(lower);
+  if (isCompanyPr) {
+    return [
+      ExtractedClaimSchema.parse({
+        claimText: `${subject} claims ${product ?? "technology"} milestone${lacksValidation ? " without commercial timeline, unit cost, or independent validation" : ""}.`,
+        subject,
+        predicate: "claims_technology_milestone",
+        claimType: "technology_claim",
+        claimStatus: "company_claim",
+        value: {
+          product,
+          third_party_validated: !lacksValidation,
+        },
+        applicabilityText: lacksValidation ? "Unvalidated company announcement; no commercial readiness data" : null,
+        validFrom: article.published_at ?? null,
+        validTo: null,
+        quotedText: firstMatchingSentence(article.body_text, /no commercial|no unit cost|prototype|claims/i),
+        pageNumber: null,
+        sectionHeading: null,
+        paragraphIndex: 0,
+        evidenceType: "company_press_release",
         sourceIndependenceGroup: lineage.group,
         upstreamOrigin: lineage.upstreamOrigin,
         independenceConfidence: "confirmed",
-        headlineOverstatesBody: false,
-        headlineMismatchReason: null,
+        headlineOverstatesBody: lacksValidation || mismatch.mismatch,
+        headlineMismatchReason: lacksValidation
+          ? "Company announcement asserts breakthrough without timeline, cost metrics, or independent validation."
+          : mismatch.reason,
       }),
     ];
   }
 
-  // 7. Slack Thermal Event Thread
-  if (lower.includes("vp-2611-c") || lower.includes("thermal")) {
+  // 5. Thermal / field safety observation
+  if (/\b(thermal|runaway|recall|impedance|cell-\d+|temperature rise|safety defect)\b/i.test(lower)) {
+    const batchMatch = combined.match(/\b(VP-\d+-[A-Z]|BATCH-[A-Z0-9-]+)\b/i);
+    const rootUnknown = /\b(not yet confirmed|unconfirmed|root cause)\b/i.test(lower);
     return [
       ExtractedClaimSchema.parse({
-        claimText:
-          "Internal engineering thread (12 replies) reports 2 independent observations (+14C cell-3 delta in Pune field returns and elevated 40C chamber impedance) on LFP batch VP-2611-C; root cause unconfirmed.",
-        subject: "LFP Batch VP-2611-C",
-        predicate: "elevated_thermal_risk_observed",
+        claimText: firstMatchingSentence(article.body_text, /thermal|temperature|impedance|recall|cut off/i) || article.title,
+        subject: batchMatch ? `${product ?? "Battery"} Batch ${batchMatch[1]}` : subject,
+        predicate: "safety_risk_observed",
         claimType: "safety_signal",
         claimStatus: "reported",
         value: {
-          batch_id: "VP-2611-C",
-          reply_count: 12,
-          corroborating_observations: 2,
-          temp_delta_c: 14,
-          root_cause_confirmed: false,
+          batch_id: batchMatch ? batchMatch[1] : null,
+          product,
+          root_cause_confirmed: !rootUnknown,
         },
-        applicabilityText: "Field & lab packs built with cell batch VP-2611-C",
-        validFrom: "2026-12-12",
+        applicabilityText: batchMatch ? `Packs built with batch ${batchMatch[1]}` : "Safety observation requiring batch verification",
+        validFrom: article.published_at ?? null,
         validTo: null,
-        quotedText: firstMatchingSentence(article.body_text, /vp-2611-c|\+14c|chamber test/i),
+        quotedText: firstMatchingSentence(article.body_text, /temperature|impedance|delta|thermal|recall/i),
         pageNumber: null,
         sectionHeading: null,
-        paragraphIndex: 1,
-        evidenceType: "internal_corroborated_observation",
+        paragraphIndex: 0,
+        evidenceType: lineage.evidenceType,
         sourceIndependenceGroup: lineage.group,
         upstreamOrigin: lineage.upstreamOrigin,
-        independenceConfidence: "likely",
-        headlineOverstatesBody: false,
-        headlineMismatchReason: null,
+        independenceConfidence: lineage.confidence,
+        headlineOverstatesBody: mismatch.mismatch,
+        headlineMismatchReason: mismatch.reason,
       }),
     ];
   }
 
-  // Generic fallback extractor for any other article (RSS/HTML/PDF/manual)
-  const pct = combined.match(/(-?\d+(?:\.\d+)?)\s*%/);
-  const hasUnnamed = /\b(unnamed|anonymous|sources say|allegedly|rumour|unverified)\b/i.test(lower);
+  // 6. General fallback extractor for any other article (RSS/HTML/PDF/manual)
   const status: ClaimStatus =
     options.authorityTier === "official_government"
       ? "confirmed_by_primary_source"
@@ -395,15 +484,16 @@ export function extractClaimsFromArticle(
   return [
     ExtractedClaimSchema.parse({
       claimText: article.title,
-      subject: article.title.split(/\s+/).slice(0, 4).join(" "),
+      subject,
       predicate: "reported_development",
-      claimType: "general_signal",
+      claimType: hasUnnamed ? "market_rumour" : "general_signal",
       claimStatus: status,
       value: {
-        percentage: pct ? Number(pct[1]) : null,
+        percentage: rev.currentPct,
+        product,
         language: article.original_language,
       },
-      applicabilityText: null,
+      applicabilityText: hasUnnamed ? "Unverified report without independent corroboration" : null,
       validFrom: article.published_at ?? null,
       validTo: null,
       quotedText: firstMatchingSentence(article.body_text, /./),

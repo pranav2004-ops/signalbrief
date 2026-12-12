@@ -9,7 +9,7 @@ export default defineTool({
     organizationId: z.string().min(1).default("org_voltpack_demo"),
     limit: z.number().int().min(1).max(20).default(8),
   }),
-  outputSchema: z.object({
+    outputSchema: z.object({
     matches: z.array(
       z.object({
         storyId: z.string(),
@@ -26,6 +26,8 @@ export default defineTool({
         independentSourceCount: z.number(),
         activeClaims: z.array(z.string()),
         supersededClaims: z.array(z.string()),
+        translatedSummaries: z.array(z.string()),
+        quotedExcerpts: z.array(z.string()),
       }),
     ),
     unmonitoredNotice: z.string().optional(),
@@ -37,8 +39,36 @@ export default defineTool({
     const db = getDb();
     const q = query.trim().toLowerCase();
     const stories = listStories(db, organizationId);
+    const queryStop = new Set([
+      "the", "and", "for", "with", "does", "what", "when", "where", "which", "who", "how",
+      "are", "was", "were", "did", "can", "will", "should", "this", "that", "from", "into",
+      "about", "right", "now", "second", "article", "confirm", "actually", "happening", "pricing",
+      "price", "increase", "changed", "day",
+    ]);
+    const rawTokens = q.replace(/[^\p{L}\p{N}\s%-]/gu, " ").split(/\s+/).filter((t) => t.length >= 2);
+    const focusTokens = rawTokens.filter((t) => !queryStop.has(t));
+    const tokens = focusTokens.length > 0 ? focusTokens : rawTokens;
 
-    const results = [];
+    type MatchRow = {
+      storyId: string;
+      title: string;
+      category: string;
+      status: string;
+      evidenceLabel: string;
+      evidenceExplanation: string;
+      relevanceScore: number;
+      relevanceExplanation: string;
+      recommendedAction: string;
+      safetyWatch: boolean;
+      sourceCount: number;
+      independentSourceCount: number;
+      activeClaims: string[];
+      supersededClaims: string[];
+      translatedSummaries: string[];
+      quotedExcerpts: string[];
+    };
+
+    const scoredResults: Array<{ matchScore: number; row: MatchRow }> = [];
     for (const s of stories) {
       if (category && s.category !== category) continue;
       const detail = getStoryDetail(db, s.id);
@@ -56,33 +86,43 @@ export default defineTool({
         .join("\n")
         .toLowerCase();
 
-      const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
-      const matchesQuery = tokens.length === 0 || tokens.some((tok) => searchable.includes(tok));
+      const hits = tokens.filter((tok) => searchable.includes(tok));
+      const matchesQuery = tokens.length === 0 || hits.length > 0;
       if (!matchesQuery) continue;
 
-      results.push({
-        storyId: s.id,
-        title: s.title,
-        category: s.category,
-        status: s.status,
-        evidenceLabel: s.evidence_label,
-        evidenceExplanation: s.evidence_explanation,
-        relevanceScore: s.relevance_score,
-        relevanceExplanation: s.relevance_explanation,
-        recommendedAction: s.recommended_action,
-        safetyWatch: s.safety_watch === 1,
-        sourceCount: detail.articles.length,
-        independentSourceCount: detail.independenceGroupCount,
-        activeClaims: detail.claims
-          .filter((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted")
-          .map((c) => `[${c.claim_status}] ${c.claim_text}`),
-        supersededClaims: detail.claims
-          .filter((c) => c.claim_status === "superseded" || c.claim_status === "retracted")
-          .map((c) => `[${c.claim_status}] ${c.claim_text}`),
+      const titleLower = s.title.toLowerCase();
+      const titleBonus = tokens.filter((tok) => titleLower.includes(tok)).length * 3;
+      scoredResults.push({
+        matchScore: hits.length + titleBonus,
+        row: {
+          storyId: s.id,
+          title: s.title,
+          category: s.category,
+          status: s.status,
+          evidenceLabel: s.evidence_label,
+          evidenceExplanation: s.evidence_explanation,
+          relevanceScore: s.relevance_score,
+          relevanceExplanation: s.relevance_explanation,
+          recommendedAction: s.recommended_action,
+          safetyWatch: s.safety_watch === 1,
+          sourceCount: detail.articles.length,
+          independentSourceCount: detail.independenceGroupCount,
+          activeClaims: detail.claims
+            .filter((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted")
+            .map((c) => `[${c.claim_status}] ${c.claim_text}`),
+          supersededClaims: detail.claims
+            .filter((c) => c.claim_status === "superseded" || c.claim_status === "retracted")
+            .map((c) => `[${c.claim_status}] ${c.claim_text}`),
+          translatedSummaries: detail.articles
+            .map((a) => a.translated_summary)
+            .filter((x): x is string => Boolean(x)),
+          quotedExcerpts: detail.evidence.slice(0, 3).map((e) => e.quoted_text),
+        },
       });
-
-      if (results.length >= limit) break;
     }
+
+    scoredResults.sort((a, b) => b.matchScore - a.matchScore || b.row.relevanceScore - a.row.relevanceScore);
+    const results = scoredResults.slice(0, limit).map((x) => x.row);
 
     return {
       matches: results,

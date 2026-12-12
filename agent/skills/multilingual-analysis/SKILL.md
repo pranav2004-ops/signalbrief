@@ -1,16 +1,11 @@
 ---
-description: Procedure for processing Hindi and Hindi-English (Hinglish) sources, preserving original script/quotations alongside English summaries, and preserving Indian numeric and currency formatting.
+description: Use for any Hindi, Hinglish or other non-English source, when summarising, quoting or checking figures from it.
 ---
 
-# Multilingual Analysis Skill
+# Multilingual analysis
 
-Use this procedure when ingesting, verifying, or answering questions about non-English or mixed-language (Hindi/Devanagari + English) articles.
-
-## 1. Preserve Original Source Text
-- Always retain `original_language`, the original Hindi `title` and `body_text`, and verbatim Hindi quotes in `claim_evidence`.
-- Provide an accurate English summary (`translated_title`, `translated_summary`) alongside the original text; never discard the source script.
-
-## 2. Numerical & Entity Fidelity
-- Preserve Indian numbering (`1,50,000`, `lakh`, `लाख`, `crore`, `करोड़`) and currency markers (`₹`, `INR`, `USD`) accurately without silent unit shifts.
-- If currency is omitted in a source figure, report the omission explicitly rather than assuming `INR` or `USD`.
-- Preserve named traders, cities, and English technical identifiers (`Lithium Carbonate`, `LFP`) embedded inside Hindi articles.
+1. Keep the original title, text and quotes; add an English summary beside them.
+2. Summarise only what the text says. If you cannot translate a part reliably, say which.
+3. Keep figures as written (lakh, crore, ₹). Do not add a currency or convert units silently.
+4. Keep hedges. "हो सकता है" means "may", not "will".
+5. Reply in the reader's language; keep product and standard names unchanged.

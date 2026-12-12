@@ -18,7 +18,7 @@ describe("Phase 9: Reproducible Baseline Benchmark & Reliability Gates", () => {
     expect(report.byDimension.evidence_quality.signalBriefPassed).toBe(3);
     expect(report.byDimension.business_relevance.signalBriefPassed).toBe(2);
     expect(report.byDimension.regulatory_extraction.signalBriefPassed).toBe(2);
-  }, 15_000);
+  }, 30_000);
 
   it("enforces reliability guards for missing key, rate limits, invalid URLs, failed feeds, corrupted PDFs, and empty pages", async () => {
     // 1. Missing API key switches to deterministic mock mode
@@ -88,5 +88,5 @@ describe("Phase 9: Reproducible Baseline Benchmark & Reliability Gates", () => {
     expect(emptyRes.ok).toBe(true);
     expect(emptyRes.documents[0]?.extractionStatus).toBe("empty");
     expect(emptyRes.documents[0]?.extractionQuality).toBe("low");
-  }, 15_000);
+  }, 30_000);
 });

@@ -60,6 +60,7 @@ export function calculateBusinessRelevance(params: {
   const suppliers = parseJsonArray(org.suppliers_json).map((s) => s.toLowerCase());
   const competitors = parseJsonArray(org.competitors_json).map((s) => s.toLowerCase());
   const ignoredTopics = parseJsonArray(org.ignored_topics_json).map((s) => s.toLowerCase());
+  const priorities = parseJsonArray(org.strategic_priorities_json).map((p) => p.toLowerCase());
   const procLower = org.procurement_profile.toLowerCase();
   const geoLower = org.geography.toLowerCase();
   const industryLower = org.industry.toLowerCase();
@@ -67,15 +68,14 @@ export function calculateBusinessRelevance(params: {
   const isEvOrg = industryLower.includes("battery") || industryLower.includes("ev");
   const isColdChainOrg = industryLower.includes("cold") || industryLower.includes("pharma");
 
-  // Check if story matches ignored topics or unrelated industry
   const matchesIgnored = ignoredTopics.some((t) => t.length > 3 && lower.includes(t));
-  const isEvStory = /(lfp|nmc|ais-156|ais 156|voltara|kestrel|lithium|लिथियम|battery pack|vp-2611|2w oem)/i.test(lower);
+  const isEvStory = /(lfp|nmc|sodium-ion|ais-156|ais 156|is 17855|lithium|लिथियम|battery pack|2w oem|cell price|bms)/i.test(lower);
   const isColdStory = /(cdsco|fssai|cold chain|reefer|vaccine|cold-chain)/i.test(lower);
-
   const industryMismatch = (isColdChainOrg && isEvStory && !isColdStory) || (isEvOrg && isColdStory && !isEvStory);
 
-  // Check MWh order-size applicability if claim restricts below 1 MWh
-  const activeClaim = claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted");
+  const activeClaim =
+    claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted") ?? claims[0];
+
   let claimValue: Record<string, unknown> = {};
   if (activeClaim) {
     try {
@@ -84,17 +84,18 @@ export function calculateBusinessRelevance(params: {
       claimValue = {};
     }
   }
-  const below1MwhOnly = claimValue.applies_below_mwh_only === true;
+
+  const belowMwhOnly = claimValue.applies_below_mwh_only === true;
+  const thresholdMwh = typeof claimValue.threshold_mwh === "number" ? claimValue.threshold_mwh : 1;
   const orgHasLargeOrdersOnly =
     procLower.includes("above 5 mwh") || procLower.includes("large-order-only") || procLower.includes(">= 5 mwh");
   const orgHasSmallOrders =
     procLower.includes("0.4") || procLower.includes("0.6") || procLower.includes("below 1 mwh") || procLower.includes("small");
 
-  // Raw factor ratios (0.0 to 1.0)
-  let rBusiness = 0.2;
-  let rFinancial = 0.15;
+  let rBusiness = 0.25;
+  let rFinancial = 0.2;
   let rUrgency = 0.2;
-  let rStrategic = 0.2;
+  let rStrategic = 0.25;
   let rSafety = 0.05;
   let rNovelty = 0.65;
 
@@ -104,128 +105,148 @@ export function calculateBusinessRelevance(params: {
   const assumptions: string[] = [];
   const unknowns: string[] = [];
 
-  if (industryMismatch || matchesIgnored) {
+  const supplierHit = suppliers.some((s) => s.length > 2 && lower.includes(s.split(" ")[0]!));
+  const competitorHit = competitors.some((c) => c.length > 2 && lower.includes(c.split(" ")[0]!));
+  const pctVal = typeof claimValue.percentage === "number" ? Math.abs(claimValue.percentage) : null;
+  const subjectName = activeClaim?.subject || "Subject";
+
+  const isProtectedSafetyOrReg =
+    category === "safety" ||
+    category === "regulation" ||
+    Boolean(activeClaim?.claim_type.startsWith("regulatory")) ||
+    activeClaim?.claim_type === "safety_signal" ||
+    /\b(thermal runaway|recall|ais-156|ais 156|is 17855|gazette|safety defect)\b/i.test(lower);
+
+  if (industryMismatch || (matchesIgnored && !isProtectedSafetyOrReg)) {
     rBusiness = 0.05;
     rFinancial = 0.05;
     rUrgency = 0.05;
     rStrategic = 0.05;
     rSafety = 0.0;
     rNovelty = 0.2;
-    reasons.push(`Low match for ${org.name} (${org.industry}); outside monitored industry scope or ignored topic.`);
+    reasons.push(`Low relevance for ${org.name} (${org.industry}): outside monitored scope or matches ignored topic.`);
     implications.push("No direct operational impact on current organization profile.");
-  } else {
-    const supplierHit = suppliers.some((s) => s.length > 2 && lower.includes(s.split(" ")[0]!));
-    const competitorHit = competitors.some((c) => c.length > 2 && lower.includes(c.split(" ")[0]!));
-
-    if (category === "regulation" || /(ais-156|ais 156|is 17855|bis-ted)/i.test(lower)) {
-      rBusiness = 0.95;
-      rFinancial = 0.72;
-      rUrgency = 0.85;
-      rStrategic = 0.88;
-      rSafety = 0.92;
-      rNovelty = 0.85;
-      reasons.push("Directly impacts AIS-156 / IS 17855 certification for L1/L2 2W and L5 3W packs < 15 kWh, with active 30-day consultation deadline.");
-      implications.push("Engineering and compliance must review Clause 14.3 (1.5 mm spacing, 1 Hz BMS telemetry) on Page 22 before comment deadline.");
-    } else if (category === "safety" || lower.includes("vp-2611-c") || /(thermal event|thermal defect|thermal runaway|cell recall)/i.test(lower)) {
-      rBusiness = 0.9;
-      rFinancial = 0.75;
-      rUrgency = 0.95;
-      rStrategic = 0.75;
-      rSafety = 0.98;
-      rNovelty = 0.9;
-      reasons.push("Potential thermal safety defect on cell batch VP-2611-C carries severe pack warranty and safety exposure despite low initial evidence.");
-      implications.push("Requires immediate batch traceability check across Bengaluru & Pune packs regardless of weak evidence.");
-      unknowns.push("Root cause (tab weld vs cell lot defect) is not yet confirmed.");
-    } else if (lower.includes("voltara")) {
-      if (below1MwhOnly && orgHasLargeOrdersOnly && !orgHasSmallOrders) {
-        rBusiness = 0.25;
-        rFinancial = 0.15;
-        rUrgency = 0.25;
-        rStrategic = 0.3;
-        rSafety = 0.05;
-        rNovelty = 0.75;
-        reasons.push("Voltara's 3% adjustment applies only below 1 MWh, whereas profile specifies large-order-only (>= 5 MWh) procurement.");
-        implications.push("Mainline bulk contracts appear insulated from the sub-1 MWh adjustment.");
-      } else {
-        rBusiness = supplierHit ? 0.92 : 0.75;
-        rFinancial = below1MwhOnly ? 0.62 : 0.85;
-        rUrgency = 0.82;
-        rStrategic = 0.75;
-        rSafety = 0.1;
-        rNovelty = 0.88;
-        reasons.push(
-          below1MwhOnly
-            ? "Voltara is a configured supplier; corrected 3% increase affects VoltPack's sub-1 MWh pilot/spare orders (0.4–0.6 MWh) while mainline >1 MWh contracts appear shielded."
-            : "Voltara is a configured LFP supplier; reported 8% pricing shift would materially affect cell BOM if confirmed.",
-        );
-        implications.push(
-          below1MwhOnly
-            ? "Procurement can consolidate sub-1 MWh orders above 1 MWh to avoid the 3% surcharge."
-            : "Verify whether the 8% claim reflects real contract revision or unconfirmed distributor chatter.",
-        );
-        unknowns.push("Direct written confirmation from Voltara account desk for Bengaluru deliveries.");
-      }
-    } else if (lower.includes("ecoloop") || lower.includes("recycling")) {
+  } else if (category === "regulation" || activeClaim?.claim_type.startsWith("regulatory")) {
+    rBusiness = 0.94;
+    rFinancial = 0.72;
+    rUrgency = 0.85;
+    rStrategic = 0.88;
+    rSafety = 0.92;
+    rNovelty = 0.85;
+    const regRef = storyText.match(/\b(AIS-\d+(?:\/\d+)?|BIS-TED-\d+\/\d+-DRAFT|IS\s+\d+|[A-Z]{3,}-\d{2,})\b/)?.[1];
+    reasons.push(
+      `Regulatory update${regRef ? ` (${regRef})` : ""} affecting ${org.industry} certification/compliance (${activeClaim?.applicability_text ?? org.geography}).`,
+    );
+    implications.push("Compliance and engineering teams should verify applicability and submission deadline against the source document.");
+  } else if (category === "safety" || activeClaim?.claim_type === "safety_signal") {
+    rBusiness = 0.9;
+    rFinancial = 0.75;
+    rUrgency = 0.95;
+    rStrategic = 0.75;
+    rSafety = 0.98;
+    rNovelty = 0.9;
+    reasons.push(
+      `Potential safety/quality anomaly on ${subjectName} requires prompt engineering review regardless of early evidence confidence.`,
+    );
+    implications.push("Audit affected batch traceability and BMS/QA logs before drawing final conclusions.");
+    if (claimValue.root_cause_confirmed === false) {
+      unknowns.push("Root cause is not yet confirmed across technical observations.");
+    }
+  } else if (belowMwhOnly && orgHasLargeOrdersOnly && !orgHasSmallOrders) {
+    rBusiness = 0.25;
+    rFinancial = 0.15;
+    rUrgency = 0.25;
+    rStrategic = 0.3;
+    rSafety = 0.05;
+    rNovelty = 0.75;
+    reasons.push(
+      `${subjectName}'s ${pctVal ?? ""}% adjustment applies only below ${thresholdMwh} MWh, whereas procurement profile specifies bulk (>= 5 MWh) orders.`,
+    );
+    implications.push("Mainline bulk contracts appear insulated from the small-order tier adjustment.");
+  } else if (
+    category === "procurement" ||
+    activeClaim?.claim_type === "price_change" ||
+    activeClaim?.claim_type === "commodity_price"
+  ) {
+    const isDrop = typeof claimValue.percentage === "number" && claimValue.percentage < 0;
+    const isRecycling = /\brecycl|hydrometallurg|black mass\b/i.test(lower);
+    if (isRecycling) {
       rBusiness = 0.42;
       rFinancial = 0.3;
       rUrgency = 0.25;
       rStrategic = 0.55;
       rSafety = 0.1;
       rNovelty = 0.6;
-      reasons.push("Regional hydrometallurgical LFP recycling pilot in Maharashtra offers medium-term circular-supply optionality without immediate Q1 cell BOM impact.");
-      implications.push("Log for circularity and future scrap-pack offtake planning; no urgent procurement shift needed.");
-    } else if (/(lithium carbonate|lithium price|लिथियम|6\.5%)/i.test(lower)) {
-      rBusiness = 0.8;
-      rFinancial = 0.75;
-      rUrgency = 0.55;
-      rStrategic = 0.68;
-      rSafety = 0.05;
-      rNovelty = 0.75;
-      reasons.push("Lithium carbonate at 3-month low (~6.5% decline) directly offsets cell-cost inflation pressure for LFP pack procurement.");
-      implications.push("Supports procurement leverage when negotiating Q1 LFP cell pricing with suppliers.");
-    } else if (lower.includes("kestrel") || lower.includes("solid-state")) {
-      rBusiness = competitorHit ? 0.45 : 0.35;
-      rFinancial = 0.2;
-      rUrgency = 0.2;
-      rStrategic = 0.55;
-      rSafety = 0.1;
-      rNovelty = 0.45;
-      reasons.push("Competitor lab announcement lacks commercial timeline, cost figures, and third-party validation; low near-term procurement impact.");
-      implications.push("No immediate BOM change warranted; track only if independent certification emerges.");
-    } else if (lower.includes("2w oem") && lower.includes("supplier")) {
-      rBusiness = 0.62;
-      rFinancial = 0.5;
-      rUrgency = 0.55;
-      rStrategic = 0.7;
-      rSafety = 0.1;
-      rNovelty = 0.7;
-      reasons.push("Potential 2W OEM pack-vendor change in India could represent either customer churn risk or conquest opportunity, though OEM and vendor are unnamed.");
-      implications.push("Watchlist signal; monitor for named OEM confirmation before reallocating BD capacity.");
-      unknowns.push("Which 2W OEM and which pack vendor are referenced.");
-    } else if (lower.includes("gujarat") || (lower.includes("land") && !geoLower.includes("gujarat"))) {
-      rBusiness = 0.3;
-      rFinancial = 0.2;
-      rUrgency = 0.15;
-      rStrategic = 0.4;
-      rSafety = 0.05;
-      rNovelty = 0.45;
-      reasons.push("Long-dated 2028 plant land parcel outside immediate Bengaluru/2W-3W near-term supply scope.");
+      reasons.push(`Circular supply / recycling development (${subjectName}) offers medium-term optionality without immediate BOM impact.`);
+      implications.push("Track for future scrap-pack offtake planning; no immediate procurement action required.");
     } else {
-      rBusiness = supplierHit || competitorHit ? 0.65 : 0.45;
-      rFinancial = 0.4;
-      rUrgency = 0.4;
-      rStrategic = 0.45;
-      rSafety = 0.1;
-      rNovelty = 0.5;
-      reasons.push("General ecosystem update matching monitored industry keywords.");
+      rBusiness = supplierHit ? 0.92 : 0.76;
+      rFinancial = belowMwhOnly ? 0.62 : pctVal && pctVal >= 10 ? 0.88 : 0.78;
+      rUrgency = belowMwhOnly ? 0.8 : 0.72;
+      rStrategic = 0.72;
+      rSafety = 0.08;
+      rNovelty = 0.84;
+      reasons.push(
+        `${supplierHit ? "Configured supplier" : "Supply-chain"} input/pricing signal (${subjectName}${pctVal !== null ? `, ${pctVal}%` : ""}) impacts pack BOM economics${belowMwhOnly ? ` on orders below ${thresholdMwh} MWh` : ""}.`,
+      );
+      implications.push(
+        belowMwhOnly
+          ? `Review order batching to keep scheduled deliveries above the ${thresholdMwh} MWh threshold where applicable.`
+          : "Verify pricing impact and effective contract terms directly with procurement counterparts.",
+      );
+      if (evidenceLabel !== "High") {
+        unknowns.push(`Written primary confirmation from ${subjectName} commercial desk remains pending.`);
+      }
     }
-
-    if (suppliers.length === 0) {
-      assumptions.push("Company profile has no explicit supplier list; supplier match inferred from industry profile.");
-    }
+  } else if (activeClaim?.claim_status === "company_claim" || competitorHit) {
+    const unvalidated = claimValue.third_party_validated === false;
+    rBusiness = competitorHit ? 0.45 : 0.35;
+    rFinancial = unvalidated ? 0.2 : 0.45;
+    rUrgency = unvalidated ? 0.2 : 0.4;
+    rStrategic = 0.55;
+    rSafety = 0.1;
+    rNovelty = 0.45;
+    reasons.push(
+      unvalidated
+        ? `Company announcement (${subjectName}) lacks commercial timeline, cost figures, or independent validation; low immediate impact.`
+        : `Competitor activity (${subjectName}) relevant to ${org.name}'s competitive positioning.`,
+    );
+    implications.push(
+      unvalidated
+        ? "No immediate BOM or roadmap shift warranted; monitor for independent test data."
+        : "Review product overlap and regional tender impact.",
+    );
+  } else if (activeClaim?.claim_status === "unverified" || evidenceLabel === "Unverified") {
+    rBusiness = 0.6;
+    rFinancial = 0.45;
+    rUrgency = 0.52;
+    rStrategic = 0.66;
+    rSafety = 0.1;
+    rNovelty = 0.7;
+    reasons.push(`Unverified ecosystem signal (${subjectName}) may indicate customer/vendor risk or opportunity if corroborated.`);
+    implications.push("Keep on watchlist until named entities or independent confirmation emerge.");
+    unknowns.push("Primary entity identity and independent corroboration remain unverified.");
+  } else {
+    const geoMiss = /\b2028\b|long-dated|land parcel/i.test(lower) && !geoLower.includes("sanand");
+    const priorityOverlap = priorities.some((p) => p.split(" ").some((w) => w.length > 4 && lower.includes(w)));
+    rBusiness = geoMiss ? 0.3 : priorityOverlap ? 0.65 : 0.48;
+    rFinancial = geoMiss ? 0.2 : 0.42;
+    rUrgency = geoMiss ? 0.15 : 0.4;
+    rStrategic = geoMiss ? 0.4 : 0.52;
+    rSafety = 0.1;
+    rNovelty = 0.5;
+    reasons.push(
+      geoMiss
+        ? "Long-horizon capacity/land announcement outside near-term operational scope."
+        : `General industry signal (${subjectName}) matching ${org.industry} monitoring priorities.`,
+    );
+    implications.push("Monitor for follow-up developments; no immediate action required.");
   }
 
-  // Apply transparent topic & feedback adjustments without distorting evidence label
+  if (suppliers.length === 0) {
+    assumptions.push("Company profile has no explicit supplier list; supplier relevance inferred from industry profile.");
+  }
+
   const topicMult = params.topicBoost ?? 1.0;
   const knownPenalty = params.isAlreadyKnown ? 0.65 : 1.0;
   const dismissPenalty = params.isDismissed ? 0.25 : 1.0;
@@ -267,7 +288,7 @@ export function calculateBusinessRelevance(params: {
     ),
   );
 
-  const safetyWatch = category === "safety" || rSafety >= 0.7;
+  const safetyWatch = category === "safety" || activeClaim?.claim_type === "safety_signal" || rSafety >= 0.93;
   const urgency: RelevanceScoreResult["urgency"] =
     safetyWatch || totalScore >= 80
       ? "critical"
@@ -278,16 +299,14 @@ export function calculateBusinessRelevance(params: {
           : "low";
 
   let recommendedAction: RecommendedAction = "monitor next notification";
-  if (industryMismatch || matchesIgnored) recommendedAction = "no action now";
-  else if (category === "regulation" || /(ais-156|ais 156|is 17855)/i.test(lower)) recommendedAction = "consult compliance";
-  else if (category === "safety" || lower.includes("vp-2611-c")) recommendedAction = "escalate for human review";
-  else if (lower.includes("voltara")) recommendedAction = "ask procurement";
-  else if (lower.includes("kestrel")) recommendedAction = "request test data";
-  else if (/(lithium carbonate|lithium price|लिथियम)/i.test(lower)) recommendedAction = "ask procurement";
-  else if (lower.includes("2w oem")) recommendedAction = "monitor next notification";
-  else if (lower.includes("apexcell") || lower.includes("competitor")) recommendedAction = "investigate competitor";
+  if (industryMismatch || (matchesIgnored && !isProtectedSafetyOrReg)) recommendedAction = "no action now";
+  else if (category === "regulation" || activeClaim?.claim_type.startsWith("regulatory")) recommendedAction = "consult compliance";
+  else if (category === "safety" || activeClaim?.claim_type === "safety_signal") recommendedAction = "escalate for human review";
+  else if (activeClaim?.claim_status === "company_claim" && claimValue.third_party_validated === false) recommendedAction = "request test data";
+  else if (category === "procurement" || activeClaim?.claim_type === "price_change" || activeClaim?.claim_type === "commodity_price") {
+    recommendedAction = /\brecycl/i.test(lower) ? "monitor next notification" : "ask procurement";
+  } else if (competitorHit) recommendedAction = "investigate competitor";
 
-  // Keep evidence confidence strictly visible in explanation without overwriting relevance
   const fullExplanation = `${reasons.join(" ")} [Relevance ${totalScore}/100; Evidence: ${evidenceLabel}]`;
 
   return {

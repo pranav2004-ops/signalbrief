@@ -10,6 +10,7 @@ import {
   insertClaimEvidence,
   insertCorrection,
   linkStoryArticle,
+  listStories,
   nowIso,
   recordFeedbackEntry,
   updateClaimStatus,
@@ -339,7 +340,7 @@ export function applyCorrectionTransaction(
     });
 
     // Update story title/summary cleanly while keeping history intact
-    const updatedSummary = `${newClaim.claim_text} Previous unconfirmed 8% reports are retained as superseded in the story timeline.`;
+    const updatedSummary = `${newClaim.claim_text} Previous claim (${oldClaim.claim_text}) is retained as superseded in the story timeline.`;
     db.prepare(
       `UPDATE stories
        SET canonical_summary = ?, status = ?, last_updated_at = ?
@@ -378,6 +379,77 @@ export function applyCorrectionTransaction(
       ts,
       ts,
     );
+
+    // Forwarded-correction check: alert if any previously drafted/approved/sent external share included this story
+    const priorExternalShares = db
+      .prepare(
+        `SELECT id, channel, recipient, subject, status, briefing_id, story_id, approval_metadata_json
+         FROM notification_outbox
+         WHERE organization_id = ?
+           AND channel IN ('email_ceo_digest', 'slack_digest', 'slack_channel', 'telegram_digest', 'telegram_channel', 'telegram_brief', 'email', 'slack', 'telegram', 'webhook')
+           AND status IN ('approved', 'approved_local_simulated', 'approved_simulated_send', 'sent', 'pending_approval')`,
+      )
+      .all(detail.story.organization_id) as unknown as Array<{
+      id: string;
+      channel: string;
+      recipient: string;
+      subject: string;
+      status: string;
+      briefing_id: string | null;
+      story_id: string | null;
+      approval_metadata_json: string;
+    }>;
+
+    for (const share of priorExternalShares) {
+      let referencesStory = share.story_id === params.storyId || share.approval_metadata_json.includes(params.storyId);
+      if (!referencesStory && share.briefing_id) {
+        const bRow = db
+          .prepare("SELECT content_json FROM briefings WHERE id = ?")
+          .get(share.briefing_id) as { content_json?: string } | undefined;
+        if (bRow?.content_json?.includes(params.storyId)) {
+          referencesStory = true;
+        }
+      }
+      if (referencesStory) {
+        const alreadyWarned = db
+          .prepare(
+            `SELECT id FROM notification_outbox
+             WHERE organization_id = ? AND story_id = ? AND channel = 'forwarded_correction_alert'
+               AND approval_metadata_json LIKE ? LIMIT 1`,
+          )
+          .get(detail.story.organization_id, params.storyId, `%${share.id}%`);
+        if (!alreadyWarned) {
+          const draftFollowUpNote = [
+            `Subject: CORRECTION to earlier note — ${detail.story.title}`,
+            `Hi ${share.recipient},`,
+            `Earlier we shared: "${oldClaim.claim_text}".`,
+            `Update: ${newClaim.claim_text}`,
+            `Summary: ${changeSummary}`,
+            `Please treat the earlier figure as superseded pending direct commercial confirmation.`,
+          ].join("\n");
+          db.prepare(
+            `INSERT INTO notification_outbox (id, organization_id, story_id, briefing_id, channel, recipient, subject, body, status, approval_metadata_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'forwarded_correction_alert', ?, ?, ?, 'pending_approval', ?, ?, ?)`,
+          ).run(
+            createId("notif"),
+            detail.story.organization_id,
+            params.storyId,
+            share.briefing_id,
+            share.recipient,
+            `Forwarded Correction Alert: Update needed for "${share.subject}"`,
+            `You previously shared/queued "${oldClaim.claim_text}" to ${share.recipient} (${share.channel}, status: ${share.status}). New correction supersedes that figure: "${newClaim.claim_text}".\n\nSuggested follow-up note:\n${draftFollowUpNote}`,
+            JSON.stringify({
+              priorOutboxId: share.id,
+              correctionId: corr.id,
+              requiresExternalApproval: true,
+              draftFollowUpNote,
+            }),
+            ts,
+            ts,
+          );
+        }
+      }
+    }
 
     // If an earlier briefing already exists, preserve it and stamp an amendment notice (never rewrite!)
     const latestBriefing = db
@@ -529,5 +601,179 @@ export function applyUserFeedback(
     });
 
     return { feedbackId, changesApplied, newRelevanceScore: rescored.totalScore };
+  });
+}
+
+export function rescoreOrganizationStories(
+  db: DatabaseSync,
+  organizationId: string,
+): Array<{ storyId: string; title: string; category: string; previousScore: number; newScore: number }> {
+  const org = getOrganization(db, organizationId);
+  if (!org) throw new Error(`Organization not found: ${organizationId}`);
+
+  const stories = listStories(db, organizationId);
+  const updates: Array<{ storyId: string; title: string; category: string; previousScore: number; newScore: number }> = [];
+
+  for (const story of stories) {
+    const detail = getStoryDetail(db, story.id);
+    if (!detail) continue;
+
+    const rescored = calculateBusinessRelevance({
+      org,
+      storyText: `${detail.story.title}\n${detail.story.canonical_summary}\n${detail.articles.map((a) => `${a.title}\n${a.body_text}`).join("\n")}`,
+      category: detail.story.category,
+      claims: detail.claims,
+      evidenceLabel: detail.story.evidence_label,
+    });
+
+    if (rescored.totalScore !== story.relevance_score || rescored.recommendedAction !== story.recommended_action) {
+      updateStoryAssessment(db, {
+        storyId: story.id,
+        relevanceScore: rescored.totalScore,
+        relevanceBreakdown: rescored.breakdown,
+        relevanceExplanation: rescored.explanation,
+        evidenceLabel: story.evidence_label,
+        evidenceExplanation: story.evidence_explanation,
+        missingEvidence: JSON.parse(story.missing_evidence_json) as string[],
+        recommendedAction: rescored.recommendedAction,
+        safetyWatch: rescored.safetyWatch ? 1 : 0,
+      });
+    }
+
+    updates.push({
+      storyId: story.id,
+      title: story.title,
+      category: story.category,
+      previousScore: story.relevance_score,
+      newScore: rescored.totalScore,
+    });
+  }
+
+  return updates;
+}
+
+function cleanFeedbackTopic(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^(?:me|us|any|all|more|about)\s+/i, "")
+    .replace(/\b(?:announcements?|stories|news|articles?|updates?|signals?|reports?|items?|posts?)\b/gi, "")
+    .replace(/[?.!"'`]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function applyPlainLanguagePreferenceFeedback(
+  db: DatabaseSync,
+  params: {
+    organizationId: string;
+    userId?: string;
+    instruction: string;
+  },
+): {
+  action: "muted" | "unmuted" | "prioritized" | "unchanged";
+  topic: string | null;
+  ignoredTopics: string[];
+  rescoredStories: Array<{ storyId: string; title: string; category: string; previousScore: number; newScore: number }>;
+  protectedSafetyOrRegCount: number;
+  summary: string;
+} {
+  return withTransaction(db, () => {
+    const org = getOrganization(db, params.organizationId);
+    if (!org) throw new Error(`Organization not found: ${params.organizationId}`);
+
+    const currentIgnored = (() => {
+      try {
+        return JSON.parse(org.ignored_topics_json) as string[];
+      } catch {
+        return [] as string[];
+      }
+    })().map((x) => x.toLowerCase().trim()).filter(Boolean);
+
+    const text = params.instruction.trim();
+    const muteMatch = text.match(
+      /(?:stop showing(?: me)?|don'?t show(?: me)?|do not show(?: me)?|hide|mute|ignore|less about|no more)\s+(.+)/i,
+    );
+    const unmuteMatch = text.match(/(?:show|unmute|resume|bring back)\s+(.+?)(?:\s+again)?$/i);
+    const boostMatch = text.match(/(?:more like|prioriti[sz]e|focus on)\s+(.+)/i);
+
+    let action: "muted" | "unmuted" | "prioritized" | "unchanged" = "unchanged";
+    let topic: string | null = null;
+    const nextIgnored = new Set(currentIgnored);
+    const ts = nowIso();
+
+    if (muteMatch) {
+      topic = cleanFeedbackTopic(muteMatch[1]!);
+      if (topic.length >= 2) {
+        nextIgnored.add(topic);
+        action = "muted";
+      }
+    } else if (unmuteMatch) {
+      topic = cleanFeedbackTopic(unmuteMatch[1]!);
+      if (topic.length >= 2) {
+        nextIgnored.delete(topic);
+        action = "unmuted";
+      }
+    } else if (boostMatch) {
+      topic = cleanFeedbackTopic(boostMatch[1]!);
+      if (topic.length >= 2) {
+        nextIgnored.delete(topic);
+        const priorities = (() => {
+          try {
+            return JSON.parse(org.strategic_priorities_json) as string[];
+          } catch {
+            return [] as string[];
+          }
+        })();
+        if (!priorities.some((p) => p.toLowerCase() === topic)) {
+          priorities.push(topic);
+          db.prepare("UPDATE organizations SET strategic_priorities_json = ?, updated_at = ? WHERE id = ?").run(
+            JSON.stringify(priorities),
+            ts,
+            org.id,
+          );
+        }
+        action = "prioritized";
+      }
+    }
+
+    const ignoredList = Array.from(nextIgnored);
+    db.prepare("UPDATE organizations SET ignored_topics_json = ?, updated_at = ? WHERE id = ?").run(
+      JSON.stringify(ignoredList),
+      ts,
+      org.id,
+    );
+
+    const rescored = rescoreOrganizationStories(db, org.id);
+    const protectedCount = rescored.filter(
+      (s) => s.category === "safety" || s.category === "regulation",
+    ).length;
+
+    appendAuditLog(db, {
+      actor: `user:${params.userId ?? "chat"}`,
+      event_type: "plain_language_feedback_applied",
+      entity_type: "organization",
+      entity_id: org.id,
+      details: { instruction: text, action, topic, ignoredTopics: ignoredList },
+      created_at: ts,
+    });
+
+    const summary =
+      action === "muted" && topic
+        ? `Updated preferences: muted "${topic}" for future/tomorrow's briefings (${rescored.length} stories re-scored). Safety and regulatory alerts remain protected and will still get through.`
+        : action === "unmuted" && topic
+          ? `Restored "${topic}" to active monitoring (${rescored.length} stories re-scored).`
+          : action === "prioritized" && topic
+            ? `Prioritized "${topic}" in organization strategy (${rescored.length} stories re-scored).`
+            : `No clear preference change parsed from "${text}".`;
+
+    return {
+      action,
+      topic,
+      ignoredTopics: ignoredList,
+      rescoredStories: rescored,
+      protectedSafetyOrRegCount: protectedCount,
+      summary,
+    };
   });
 }

@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { getInitializedDb } from "@/lib/server-db";
 import { getArticle, getSource, recordSourceFetchStatus } from "@server/database/repositories";
 import { runSourceIngestion } from "@server/ingestion/service";
-import { enrichLiveIngestedStory } from "@server/llm/enrichment";
-import { processArticleIntoIntelligence } from "@server/pipeline/orchestrator";
+import { processArticleIntoIntelligenceAsync } from "@server/pipeline/orchestrator";
 
 export const runtime = "nodejs";
 
@@ -36,9 +35,10 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   for (const artId of res.articleIds) {
     const art = getArticle(db, artId);
     if (art) {
-      const clustered = processArticleIntoIntelligence(db, source.organization_id, art);
-      if (clustered.action === "created_story" && llmEnrichedCount < MAX_LLM_ENRICH_PER_RUN) {
-        await enrichLiveIngestedStory(db, source.organization_id, clustered.storyId, art);
+      const clustered = await processArticleIntoIntelligenceAsync(db, source.organization_id, art, {
+        useLlm: llmEnrichedCount < MAX_LLM_ENRICH_PER_RUN,
+      });
+      if (clustered.llmEnriched) {
         llmEnrichedCount += 1;
       }
     }

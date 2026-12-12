@@ -12,6 +12,7 @@ import {
   nowIso,
 } from "../database/repositories.js";
 import type { BriefingRecord } from "../domain/types.js";
+import { formatWhatWouldChangeThis } from "../verification/verifier.js";
 
 export interface BriefingItem {
   readonly storyId: string;
@@ -29,6 +30,7 @@ export interface BriefingItem {
   readonly sourceLinks: Array<{ title: string; url: string; sourceName: string }>;
   readonly safetyWatch: boolean;
   readonly hasCorrection: boolean;
+  readonly whatWouldChangeThis: string | null;
 }
 
 export interface BriefingContent {
@@ -96,6 +98,19 @@ export function generateMorningBriefing(
         detail.claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted") ??
         detail.claims[0];
 
+      const isProtected = story.safety_watch === 1 || story.category === "regulation" || detail.regulatoryItems.length > 0;
+      if (!isProtected && story.relevance_score < 15) {
+        continue;
+      }
+
+      const missingEv = (() => {
+        try {
+          return JSON.parse(story.missing_evidence_json) as string[];
+        } catch {
+          return [] as string[];
+        }
+      })();
+
       const item: BriefingItem = {
         storyId: story.id,
         title: story.title,
@@ -119,6 +134,12 @@ export function generateMorningBriefing(
         })),
         safetyWatch: story.safety_watch === 1,
         hasCorrection: detail.corrections.length > 0,
+        whatWouldChangeThis: formatWhatWouldChangeThis({
+          evidenceLabel: story.evidence_label,
+          missingEvidence: missingEv,
+          subject: activeClaim?.subject,
+          isRegulatory: detail.regulatoryItems.length > 0 || story.category === "regulation",
+        }),
       };
 
       for (const corr of detail.corrections) {

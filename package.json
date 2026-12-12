@@ -13,6 +13,7 @@
     "dev": "next dev --webpack",
     "dev:eve": "eve dev",
     "eval": "node scripts/run-eval.mjs",
+    "eval:live": "node scripts/run-eval.mjs --live",
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc"
