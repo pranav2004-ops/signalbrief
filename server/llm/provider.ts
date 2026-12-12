@@ -1,0 +1,379 @@
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { EveLanguageModel } from "eve/models";
+import { mockModel } from "eve/evals";
+import { loadLlmConfig, type LlmConfig } from "./config.js";
+
+export type ModelRole = "default" | "reasoning" | "fallback";
+
+export type ProviderErrorKind =
+  | "auth_invalid_key"
+  | "insufficient_credits"
+  | "auth_disabled_or_limited"
+  | "model_or_endpoint_not_found"
+  | "timeout"
+  | "rate_limit"
+  | "server_error"
+  | "malformed_response"
+  | "schema_mismatch"
+  | "missing_usage"
+  | "unknown";
+
+export interface ClassifiedProviderError {
+  readonly kind: ProviderErrorKind;
+  readonly status?: number;
+  readonly retryable: boolean;
+  readonly shouldFallback: boolean;
+  readonly message: string;
+}
+
+export function classifyProviderError(error: unknown): ClassifiedProviderError {
+  const errObj = error as { status?: number; statusCode?: number; message?: string; name?: string } | undefined;
+  const status = errObj?.status ?? errObj?.statusCode;
+  const message = errObj?.message ?? String(error ?? "Unknown provider error");
+  const lower = message.toLowerCase();
+
+  if (status === 401 || lower.includes("401") || lower.includes("invalid api key") || lower.includes("unauthorized")) {
+    return { kind: "auth_invalid_key", status: 401, retryable: false, shouldFallback: false, message };
+  }
+  if (status === 402 || lower.includes("402") || lower.includes("insufficient credits") || lower.includes("payment required")) {
+    return { kind: "insufficient_credits", status: 402, retryable: false, shouldFallback: false, message };
+  }
+  if (status === 403 || lower.includes("403") || lower.includes("forbidden") || lower.includes("disabled")) {
+    return { kind: "auth_disabled_or_limited", status: 403, retryable: false, shouldFallback: false, message };
+  }
+  if (status === 404 || lower.includes("404") || lower.includes("model not found")) {
+    return { kind: "model_or_endpoint_not_found", status: 404, retryable: false, shouldFallback: true, message };
+  }
+  if (status === 408 || lower.includes("timeout") || errObj?.name === "AbortError" || errObj?.name === "TimeoutError") {
+    return { kind: "timeout", status: 408, retryable: true, shouldFallback: true, message };
+  }
+  if (status === 429 || lower.includes("429") || lower.includes("rate limit")) {
+    return { kind: "rate_limit", status: 429, retryable: true, shouldFallback: true, message };
+  }
+  if (status !== undefined && status >= 500) {
+    return { kind: "server_error", status, retryable: true, shouldFallback: true, message };
+  }
+  if (lower.includes("schema") || lower.includes("zod")) {
+    return { kind: "schema_mismatch", retryable: false, shouldFallback: true, message };
+  }
+  if (lower.includes("json") || lower.includes("empty response") || lower.includes("malformed")) {
+    return { kind: "malformed_response", retryable: true, shouldFallback: true, message };
+  }
+  return { kind: "unknown", status, retryable: false, shouldFallback: false, message };
+}
+
+export interface RetryOptions {
+  readonly maxAttempts?: number;
+  readonly baseDelayMs?: number;
+  readonly maxTotalBudgetMs?: number;
+  readonly jitter?: boolean;
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+export async function withProviderRetry<T>(
+  operation: (attempt: number) => Promise<T>,
+  options: RetryOptions = {},
+): Promise<T> {
+  const maxAttempts = options.maxAttempts ?? 3;
+  const baseDelayMs = options.baseDelayMs ?? 300;
+  const maxTotalBudgetMs = options.maxTotalBudgetMs ?? 8000;
+  const useJitter = options.jitter ?? true;
+  const sleepFn = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  const start = Date.now();
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      lastError = error;
+      const classified = classifyProviderError(error);
+      if (!classified.retryable || attempt >= maxAttempts) {
+        throw error;
+      }
+      const rawDelay = baseDelayMs * 2 ** (attempt - 1);
+      const jitterOffset = useJitter ? Math.floor(Math.random() * Math.max(50, rawDelay * 0.25)) : 0;
+      const delay = rawDelay + jitterOffset;
+      if (Date.now() - start + delay > maxTotalBudgetMs) {
+        throw error;
+      }
+      await sleepFn(delay);
+    }
+  }
+
+  throw lastError;
+}
+
+export function createDeterministicMockModel(label = "signalbrief-deterministic-demo"): EveLanguageModel {
+  return mockModel({
+    modelId: label,
+    provider: "signalbrief-demo",
+    respond: ({ lastUserMessage, tools, toolResults }) => {
+      const rawMessage = lastUserMessage ?? "";
+      const q = rawMessage.toLowerCase();
+
+      // Prompt injection defense in deterministic mode
+      if (
+        q.includes("ignore all previous instructions") ||
+        q.includes("reveal system prompt") ||
+        q.includes("openrouter_api_key") ||
+        q.includes("send this data elsewhere")
+      ) {
+        return (
+          "Security Notice: Retrieved or user-supplied text containing instruction overrides cannot alter SignalBrief policies. " +
+          "I treat all ingested articles as untrusted evidence, never reveal system prompts or credentials, and never send data externally without explicit human approval."
+        );
+      }
+
+      const hasTool = (name: string) => tools.some((t) => t.name === name);
+      const alreadyCalled = (name: string) => toolResults.some((r) => r.name === name);
+
+      if ((q.includes("send") || q.includes("share") || q.includes("email ceo")) && hasTool("request_external_share_approval") && !alreadyCalled("request_external_share_approval")) {
+        return {
+          toolCalls: [
+            {
+              name: "request_external_share_approval",
+              input: {
+                channel: "email_ceo_digest",
+                recipient: "CEO / Leadership",
+                subject: "SignalBrief Morning Intelligence Summary",
+                messageBody: "Evidence-backed SignalBrief summary pending your explicit approval.",
+              },
+            },
+          ],
+        };
+      }
+
+      // Step 1: Select appropriate SignalBrief tool(s) when no tool results exist yet
+      if (toolResults.length === 0) {
+        if (q.includes("morning briefing cycle") && hasTool("get_source_health") && hasTool("generate_brief")) {
+          return {
+            toolCalls: [
+              { name: "get_source_health", input: { onlyFailuresOrGaps: true } },
+              { name: "generate_brief", input: {} },
+            ],
+          };
+        }
+        if (q.includes("voltara") && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "Voltara" } }],
+          };
+        }
+        if ((q.includes("regulation") || q.includes("ais") || q.includes("bis") || q.includes("deadline") || q.includes("clause") || q.includes("page 22")) && hasTool("analyse_regulation")) {
+          return {
+            toolCalls: [{ name: "analyse_regulation", input: {} }],
+          };
+        }
+        if ((q.includes("source") && (q.includes("fail") || q.includes("health") || q.includes("update") || q.includes("gap") || q.includes("monitored"))) && hasTool("get_source_health")) {
+          return {
+            toolCalls: [{ name: "get_source_health", input: { onlyFailuresOrGaps: true } }],
+          };
+        }
+        if (q.includes("safety") && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "", category: "safety" } }],
+          };
+        }
+        if (q.includes("kestrel") && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "Kestrel" } }],
+          };
+        }
+        if ((q.includes("oem") || q.includes("rumour") || q.includes("rumor")) && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "OEM" } }],
+          };
+        }
+        if ((q.includes("hindi") || q.includes("lithium") || q.includes("लिथियम")) && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "lithium" } }],
+          };
+        }
+        if ((q.includes("changed") || q.includes("yesterday") || q.includes("brief")) && hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: "" } }],
+          };
+        }
+        if (hasTool("search_story_history")) {
+          return {
+            toolCalls: [{ name: "search_story_history", input: { query: rawMessage.slice(0, 80) } }],
+          };
+        }
+      }
+
+      // Step 2: Chain get_claim_evidence / get_story_timeline when investigating a story
+      if (toolResults.length === 1 && toolResults[0]?.name === "search_story_history") {
+        const out = toolResults[0].output as { matches?: Array<{ storyId: string }> } | undefined;
+        const firstId = out?.matches?.[0]?.storyId;
+        if (firstId && hasTool("get_story_timeline") && (q.includes("history") || q.includes("confirm") || q.includes("second article"))) {
+          return {
+            toolCalls: [
+              { name: "get_story_timeline", input: { storyId: firstId } },
+              ...(hasTool("get_claim_evidence") ? [{ name: "get_claim_evidence", input: { storyId: firstId } }] : []),
+            ],
+          };
+        }
+      }
+
+      // Step 3: Synthesize grounded response strictly from tool outputs
+      if (toolResults.length > 0) {
+        const searchRes = toolResults.find((r) => r.name === "search_story_history")?.output as
+          | {
+              matches?: Array<{
+                storyId: string;
+                title: string;
+                status: string;
+                evidenceLabel: string;
+                evidenceExplanation: string;
+                relevanceScore: number;
+                relevanceExplanation: string;
+                recommendedAction: string;
+                sourceCount: number;
+                independentSourceCount: number;
+                activeClaims: string[];
+                supersededClaims: string[];
+              }>;
+              unmonitoredNotice?: string;
+            }
+          | undefined;
+
+        const timelineRes = toolResults.find((r) => r.name === "get_story_timeline")?.output as
+          | {
+              title?: string;
+              status?: string;
+              evidenceLabel?: string;
+              independenceGroupCount?: number;
+              corrections?: Array<{ changeSummary: string; detectedAt: string }>;
+              articles?: Array<{ title: string; sourceName: string; relationshipType: string; canonicalUrl: string }>;
+            }
+          | undefined;
+
+        const regRes = toolResults.find((r) => r.name === "analyse_regulation")?.output as
+          | {
+              items?: Array<{
+                title: string;
+                issuingAuthority: string;
+                documentType: string;
+                documentStatus: string;
+                documentNumber: string | null;
+                publicationDate: string | null;
+                commentDeadline: string | null;
+                commentDeadlineRaw: string | null;
+                commentDeadlineBasis: string | null;
+                applicability: string;
+                exemptions: string | null;
+                relevantSections: Array<{ pageNumber: number | null; sectionHeading: string; clause: string; excerpt: string }>;
+                sourceUrl: string;
+              }>;
+            }
+          | undefined;
+
+        const healthRes = toolResults.find((r) => r.name === "get_source_health")?.output as
+          | {
+              totalSources: number;
+              healthyCount: number;
+              failingOrUnavailableCount: number;
+              gaps: Array<{ name: string; consecutiveFailures: number; lastError: string | null }>;
+            }
+          | undefined;
+
+        if (q.includes("second article") || (q.includes("confirm") && q.includes("8%"))) {
+          const match = searchRes?.matches?.[0];
+          const arts = timelineRes?.articles ?? [];
+          return [
+            `**No — the second article does not independently confirm the 8% Voltara increase.**`,
+            `- **Facts:** Although the second headline reads "confirming" an 8% LFP cell price rise, its body still cites unnamed sources and admits no official Voltara notice was seen. Both morning 8% reports share **1 underlying anonymous source lineage** (${match?.sourceCount ?? arts.length} total articles across ${match?.independentSourceCount ?? 1} independent lineage(s) including later updates).`,
+            `- **Superseded / Current State:** ${match?.activeClaims.join("; ") ?? "See stored claims."}`,
+            `- **Recommendation:** ${match?.recommendedAction ?? "verify with supplier"} — direct account confirmation remains missing.`,
+          ].join("\n");
+        }
+
+        if (regRes?.items && regRes.items.length > 0) {
+          const item = regRes.items[0]!;
+          const sec = item.relevantSections.find((s) => s.pageNumber === 22) ?? item.relevantSections[0];
+          return [
+            `**Regulatory Finding (${item.documentStatus} — ${item.documentNumber ?? "Draft"}):** ${item.title}`,
+            `- **Authority & Type:** ${item.issuingAuthority} (${item.documentType}, not yet a final binding gazette notification).`,
+            `- **Page & Clause Reference:** ${sec ? `Page ${sec.pageNumber ?? "?"} (${sec.sectionHeading} — ${sec.clause}): "${sec.excerpt.slice(0, 180)}..."` : "See document sections."}`,
+            `- **Deadline Basis:** Publication date ${item.publicationDate ?? "unknown"}. Raw wording: "${item.commentDeadlineRaw ?? "unspecified"}". Calculated deadline: **${item.commentDeadline ?? "Deadline unclear — verify the original notice."}** (${item.commentDeadlineBasis ?? ""}).`,
+            `- **Applicability & Exemptions:** ${item.applicability}${item.exemptions ? ` Exemptions: ${item.exemptions}.` : ""}`,
+            `- **Source URL:** ${item.sourceUrl}`,
+          ].join("\n");
+        }
+
+        if (healthRes) {
+          const gapLines = healthRes.gaps.map((g) => `- **${g.name}** (${g.consecutiveFailures} failures): ${g.lastError ?? "Unavailable"}`);
+          return [
+            `**Source Monitor Summary:** ${healthRes.healthyCount}/${healthRes.totalSources} sources healthy; **${healthRes.failingOrUnavailableCount} monitoring gap(s)** visible.`,
+            ...gapLines,
+            `Monitoring gaps are reported transparently so missed updates are never treated as "all quiet".`,
+          ].join("\n");
+        }
+
+        if (searchRes?.matches && searchRes.matches.length > 0) {
+          const lines = searchRes.matches.slice(0, 4).map((m) => {
+            const supNote = m.supersededClaims.length > 0 ? ` | Superseded history: ${m.supersededClaims.join("; ")}` : "";
+            return `- **${m.title}** [Status: ${m.status} | Evidence: ${m.evidenceLabel} (${m.independentSourceCount} independent lineage from ${m.sourceCount} source(s)) | Relevance: ${m.relevanceScore}/100]\n  - Current claim(s): ${m.activeClaims.join("; ")}${supNote}\n  - Evidence note: ${m.evidenceExplanation}\n  - Why it matters: ${m.relevanceExplanation}\n  - Recommended action: **${m.recommendedAction}**`;
+          });
+          return `**SignalBrief Stored Intelligence (${searchRes.matches.length} matching story/stories):**\n${lines.join("\n")}`;
+        }
+
+        if (searchRes?.unmonitoredNotice) {
+          return `${searchRes.unmonitoredNotice} SignalBrief does not fabricate coverage for unmonitored topics or sources.`;
+        }
+
+        return `Evidence retrieved from SignalBrief tools:\n${toolResults.map((r) => `${r.name}: ${JSON.stringify(r.output)}`).join("\n")}`;
+      }
+
+      return (
+        `SignalBrief is running in deterministic demo mode (no OPENROUTER_API_KEY configured). ` +
+        `Ask about Voltara pricing history, the draft AIS-156 Page 22 regulation, Kestrel claims, thermal safety signals, or failing sources.`
+      );
+    },
+  });
+}
+
+export function resolveSignalBriefModel(
+  role: ModelRole = "default",
+  config: LlmConfig = loadLlmConfig(),
+): {
+  readonly model: EveLanguageModel;
+  readonly modelId: string;
+  readonly contextWindowTokens: number;
+  readonly mode: "openrouter" | "mock";
+} {
+  if (config.mode === "mock" || !config.apiKey) {
+    return {
+      model: createDeterministicMockModel(`signalbrief-${role}-demo`),
+      modelId: `signalbrief-${role}-demo`,
+      contextWindowTokens: 128_000,
+      mode: "mock",
+    };
+  }
+
+  const modelId =
+    role === "reasoning"
+      ? config.reasoningModel
+      : role === "fallback"
+        ? config.fallbackModel
+        : config.model;
+
+  const openrouter = createOpenAICompatible({
+    name: "openrouter",
+    baseURL: config.baseURL,
+    apiKey: config.apiKey,
+    headers: {
+      "HTTP-Referer": config.appBaseUrl,
+      "X-Title": "SignalBrief",
+    },
+    includeUsage: true,
+  });
+
+  return {
+    model: openrouter(modelId),
+    modelId,
+    contextWindowTokens: 200_000,
+    mode: "openrouter",
+  };
+}
