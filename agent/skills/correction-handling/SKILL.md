@@ -1,19 +1,23 @@
 ---
-description: Use when an article corrects, retracts or revises an earlier report, or when a new figure appears to replace one already in a briefing.
+description: Use when an article corrects, retracts or revises an earlier report, or a new figure appears to replace one already in a briefing. Not for a first report or a figure about a different product.
 ---
 
 # Correction handling
 
-A wrong link between a correction and a claim is worse than no link, because it rewrites a fact the reader relies on.
+A wrong link is worse than no link, because it rewrites a fact the reader relies on.
 
-## Procedure
-1. Find the earlier claim (`get_story_timeline`, `get_claim_evidence`).
-2. Apply a correction only if it matches on company, product and measure, and it either names the old value or says which report it replaces. A shared company name or a shared digit is not enough: 13% is not 3%, and one chemistry is not another.
-3. If any of these is uncertain, treat it as a new claim or mark it for review. Say which part did not match.
-4. When it matches, use `track_correction`. Keep the old claim as superseded and keep the old briefing.
-5. Carry every new condition (volume, region, date) with the new figure.
-6. Report: what was said before, what it is now, who corrected it, what is still unconfirmed, and what the reader may need to retract.
+## Steps
+1. Read the earlier story with `get_story_timeline` and `get_claim_evidence`.
+2. Check whether the timeline already lists this correction. If it does, report it and do not apply it again.
+3. Match on company, product AND measure. The text must also name the old value or say which report it replaces. A shared company name or digit is not enough (13% is not 3%, and one chemistry is not another).
+4. If any part is uncertain, do not call `track_correction`. Say which part did not match and ask for review.
+5. If all match, call `track_correction`. It keeps the old claim as superseded and keeps old briefings.
+6. Carry every new condition (volume, region, date) with the new figure.
+
+## Output
+Was / Now / Who corrected it / Still unconfirmed / What the reader may need to retract.
 
 ## Edge cases
-- The correcting text is paywalled or unreadable: mark the story Disputed and do not guess the new figure.
-- A weaker source "corrects" a primary one: keep both and mark Disputed.
+- Correcting text is paywalled or unreadable: use type `inaccessible_source` and do not guess the new figure.
+- A weaker source "corrects" a primary one: use type `conflicting_primary` and keep both.
+- Full withdrawal: use type `retraction`.
