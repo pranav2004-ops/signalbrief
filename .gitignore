@@ -15,3 +15,6 @@ data/*.db-shm
 data/uploads/
 tmp/
 *.zip
+plan.md
+AGENTS.md
+CLAUDE.md
