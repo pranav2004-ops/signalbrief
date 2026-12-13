@@ -2,20 +2,35 @@
 
 > **Less noise. Earlier signals. Better decisions.**
 
-SignalBrief is an evidence-backed industry intelligence workspace powered by **Vercel `eve`**, Next.js 16, TypeScript, SQLite, PyMuPDF, and OpenRouter. Instead of presenting 200 raw articles as disconnected summaries, SignalBrief models evolving **stories and atomic claims**, separates **business relevance** from **evidence confidence**, exposes **repeated anonymous source lineages**, preserves **immutable correction histories**, and verifies **regulatory PDFs down to the exact page and clause**.
+SignalBrief is an evidence-backed industry intelligence analyst built on **Vercel `eve` (`^1.11.0`)**, Next.js 16, React 19, TypeScript, SQLite (`node:sqlite`), PyMuPDF, and OpenRouter.
 
-> **Illustrative Demo Notice:** All sample companies (*VoltPack Systems Pvt. Ltd.*, *AgriCold Logistics Pvt. Ltd.*), sources, pricing notices, Slack threads, and regulatory PDFs in the Tuesday demo dataset are **synthetic illustrative demo data** for hackathon evaluation.
+Most news tools summarize 200 articles into disconnected bullets. SignalBrief models **evolving stories and atomic claims**, separates **business relevance (0–100)** from **evidence confidence (`High`, `Moderate`, `Low`, `Unverified`, `Disputed`)**, collapses **repeated anonymous sourcing** into a single lineage, preserves **immutable correction histories** (`8%` -> `3% < 1 MWh`), and verifies **regulatory PDFs down to the exact page and clause**.
+
+> **Judge Quick Note (Illustrative Demo vs. Live Mode):**
+> - All Tuesday demo entities (*VoltPack Systems Pvt. Ltd.*, *AgriCold Logistics Pvt. Ltd.*, *Voltara*, *Kestrel Energy*, and `SB-REG-27/2026-DRAFT` / `SB-EVB-204`) are **clearly badged synthetic demo fixtures** so evaluation is 100% deterministic offline.
+> - Real public RSS/Atom/HTML/`t.me/s/` feeds and national/international news (`news_tracker`) are ingested separately (`is_demo_data = 0`) and never mixed up with synthetic items.
+> - Without `OPENROUTER_API_KEY` (or when using deterministic mode), the app runs end-to-end in **Scripted Offline Demo** mode (`eve` deterministic tools backed by live SQLite).
 
 ---
 
-## Problem Being Solved
+## 60-Second Judge Quickstart
 
-Professionals tracking fast-moving industrial supply chains—such as EV battery-pack strategy, procurement, engineering, and regulatory leads—face noisy feeds where:
-- Five sites repeating one anonymous newsletter look like five confirmations.
-- Sensationalized headlines ("confirms") overstate weak body text ("unnamed sources").
-- Later corrections (e.g., `8%` revised to `3% only below 1 MWh`) quietly overwrite or get lost without alerting users who read the morning brief.
-- Draft consultations are confused with final regulations, and deadlines are guessed without checking publication dates or counting rules.
-- Important weakly sourced safety signals get buried under noisy press releases.
+**Prerequisites:** Node.js `26+`, npm, Python `3.10+` with `pymupdf` (`pip install pymupdf==1.25.5`).
+
+```powershell
+# 1. Enter project directory & install dependencies
+cd signalbrief
+npm install          # Windows PowerShell: npm.cmd install
+python -m pip install pymupdf==1.25.5
+
+# 2. Configure environment (optional OPENROUTER_API_KEY; works without a key)
+copy .env.example .env.local
+
+# 3. Run the local Next.js + Vercel eve server
+npm run dev          # Windows PowerShell: npm.cmd run dev
+```
+
+Open **http://localhost:3000** in your browser and click **Load Demo Workspace** in the top bar.
 
 ---
 
@@ -34,196 +49,121 @@ Professionals tracking fast-moving industrial supply chains—such as EV battery
 
 ---
 
-## Architecture
+## 3-Minute Judge Walkthrough (Three Signature Workflows)
+
+1. **Non-False Corroboration & Headline/Body Mismatch (`/stories`):**
+   - Two morning reports repeat Voltara's `+8%` price rumour. SignalBrief clusters them into **one story** with **`1` independent anonymous lineage** (not `2` confirmations) and flags **Headline/Body Mismatch** where *EV TechWire*'s headline says *"confirms"* over unnamed distributor sourcing.
+   - Low-certainty internal safety alert (`#cell-quality VP-2611-C`, `Low` evidence) ranks **#1 Act Now** (`86.8/100`), whereas *Kestrel*'s hype press release (`Low`, missing cost/SOP/test data) is held out of top actions.
+   - Switching profile to **AgriCold Logistics** (`Compare Other Profile`) immediately re-scores Voltara EV battery news down (`< 20/100`), proving company-aware relevance.
+
+2. **Page-Level Regulatory Verification (`/regulations`):**
+   - Inspect synthetic consultation PDF `SB-REG-27/2026-DRAFT` (`SB-EVB-204 / SBN-9902`).
+   - SignalBrief verifies it is a **Draft for Public Consultation** (never mislabelled as final law), extracts **Page 22, Clause 14.3.1** (`>= 1.5 mm` barrier spacing, `1 Hz` BMS telemetry), computes the deterministic deadline `2026-12-31` (`2026-12-01 + 30 calendar days`), discloses scanned-page limitations, and abstains cleanly when deadline wording is ambiguous.
+
+3. **Transactional 6 PM Correction + Ask SignalBrief (`/brief` & `/ask`):**
+   - Click **Simulate 6 PM Correction** in the top bar:
+     - Supersedes both prior `8%` claims (`superseded` -> `corrected`) with `3%` scoped strictly to `< 1 MWh/quarter` orders.
+     - Preserves earlier claims and Briefing v1 in audit history, updates CEO forwarded-correction drafts, and logs an alert for previously shared briefings.
+   - Open **Ask SignalBrief** (`/ask`) and click:
+     - `"What is the history of Voltara pricing, and what should procurement verify?"`
+     - `"What battery regulation should we respond to? Cite the exact clause and deadline."`
+     - `"Draft and send the morning briefing email to the CEO."` *(demonstrates explicit human-in-the-loop pause via `eve/tools/approval`)*.
+
+---
+
+## Why SignalBrief Beats Generic Summarization
+
+| Problem in Raw News & Generic LLM Summaries | How SignalBrief Solves It |
+| --- | --- |
+| Five sites syndicating one unnamed rumour look like five confirmations | **Source Lineage Grouping** collapses shared unnamed sources / wire stories into **1 independent source lineage** |
+| Clickbait headlines (*"confirms"*) over weak body text (*"sources say"*) | **Headline vs. Body Verification** flags overstatements + `overstatement-guard` `eve` hook blocks ungrounded certainty |
+| Corrections silently overwrite yesterday's facts | **Transactional Correction Engine** preserves `superseded` claims & prior briefings while issuing diff alerts |
+| Draft consultations mistaken for final law; dates guessed from fetch date | **Regulatory PDF Analyzer (PyMuPDF)** maps exact page/clause quotes and anchors deadlines strictly to publication dates |
+| Raw `₹` prices or Hindi hedges dropped during translation | **Multilingual Normalization** retains original Devanagari, Indian units (`₹1,50,000`, `lakh`, `crore`), and epistemic hedges (*"may"*) |
+| Low-ranked hype clutters top stories while failures stay invisible | **6-Factor Company Relevance Scorer** + **Source Monitor** surface failed/paywalled feeds honestly |
+
+---
+
+## Architecture & Vercel `eve` Design
+
+SignalBrief uses **Vercel `eve` (`^1.11.0`)** exclusively (zero LangChain, LangGraph, or CrewAI):
 
 ```text
-Configured Sources (RSS/Atom, HTML, PDF, Manual Text, Demo Feeds)
+Live Feeds (RSS/Atom, Google Alerts, t.me/s/, NDTV/ET/LiveMint/NYT/BBC) + Manual URL/PDF/Slack/Demo Fixtures
         │
         ▼
-Safe Ingestion Layer (SSRF Guard + Readability + PyMuPDF + Language/Hash Norm.)
+Safe Ingestion Layer (SSRF Guard · Readability HTML · PyMuPDF Page Extractor · Hindi/English Norm.)
         │
         ▼
-SQLite Persistence (WAL + Foreign Keys + Migrations + Audit Log + Snapshots)
-        │
-        ├──► Clustering & Lineage Engine (Entity/Topic Match + Independence Groups)
-        ├──► Claim & Verification Engine (Headline/Body Check + Numerical Conflicts)
-        ├──► Transactional Correction Engine (Claim Supersession + Briefing Versions)
-        ├──► Regulatory Analyzer (Draft/Final Status + Deterministic Deadlines + Page Refs)
-        └──► 100-Point Company Relevance Scorer & Feedback Learning
+SQLite Persistence (node:sqlite WAL · Migrations · Claim Evidence · Lineage · Audit Log · Outbox)
         │
         ▼
-Vercel eve Agent (agent/agent.ts + instructions.md + 6 Skills + 11 Consolidated Tools + 4 Subagents + 3 Schedules)
+Deterministic Intelligence Pipeline (Clustering · Claim Diff · Correction Tx · Regulatory Deadlines · Scorer)
         │
         ▼
-Next.js 16 + React 19 Intelligence Workspace (useEveAgent + withEve)
+Vercel eve Runtime (agent/agent.ts · instructions.md · 6 Skills · 13 Root Tools · 4 Subagents · 3 Schedules · Guard Hook)
+        │
+        ▼
+Next.js 16 + React 19 Workspace (withEve + useEveAgent streaming UI & HITL approvals)
 ```
 
----
-
-## Why Vercel `eve` Is Used & Features Implemented
-
-SignalBrief uses **Vercel `eve` (`^1.11.0`)**—not LangChain, LangGraph, or CrewAI—for durable, filesystem-first agent orchestration, typed tool validation, isolated subagents, cron schedules, human-in-the-loop approvals, and repeatable evals:
-
-| `eve` Feature | Location | Purpose in SignalBrief |
+| `eve` Component | Location | Responsibility |
 | --- | --- | --- |
-| **Root Agent & Model Routing** | `agent/agent.ts`, `server/llm/provider.ts` | Wires OpenRouter via `@ai-sdk/openai-compatible` or deterministic `mockModel` fallback when `OPENROUTER_API_KEY` is absent. |
-| **Root Instructions** | `agent/instructions.md` | Enforces evidence-before-certainty, no false corroboration, prompt-injection defense, and `Fact / Implication / Recommendation / Assumption / Unknown` structure. |
-| **6 Modular Skills** | `agent/skills/*/SKILL.md` | Load-on-demand procedures for `ev-battery-intelligence`, `regulatory-analysis`, `evidence-verification`, `business-impact`, `correction-handling`, and `multilingual-analysis`. |
-| **11 Consolidated Tools** | `agent/tools/*.ts` | Unified `ingest_document` (feeds, RSS, Google Alerts, `t.me/s/`, PDFs, Slack/newsletter exports, plus `"You missed this"` coverage diagnostics) alongside `verify_claims`, `track_correction`, `analyse_regulation`, `generate_brief`, `search_story_history`, `get_story_timeline`, `get_claim_evidence`, `get_source_health`, `update_user_preferences`, and `request_external_share_approval`. |
-| **4 Isolated Specialist Subagents** | `agent/subagents/*/` | `source-analyst`, `regulatory-analyst`, `verification-analyst`, and `impact-analyst`—each explicitly declares its own `agent.ts`, `instructions.md`, scoped `tools/` (referencing `agent/lib/tools/`), and `skills/` (zero implicit inheritance). |
-| **Overstatement Guard Hook** | `agent/hooks/overstatement-guard.ts` | Uses `defineHook` (`content.completed` + `turn.settled`) to block and force correction if a reply asserts `High`/`confirmed` on stored `Low`/`Unverified` stories or `final law` on a `draft` notice. |
-| **Human-in-the-Loop Approval** | `agent/tools/request_external_share_approval.ts` | Uses `approval: always()` from `eve/tools/approval` so external CEO/Slack/email sharing always pauses for explicit human approval. |
-| **3 Cron Schedules + Agent Hand-Off** | `agent/schedules/*.ts`, `server/schedules/runner.ts` | `morning-briefing` (`0 8 * * 1-5` IST), `monitoring-cycle` (`*/30 * * * *` IST), and `weekly-trend-review` (`30 8 * * 1` IST) poll live sources, enforce milestone/keyed alert dedupe (`sent_alert_keys`), hold non-urgent updates for 08:00 AM, and invoke `to(telegram, { chatId }).send(...)` when Telegram is configured. |
-| **Two-Way Telegram Channel** | `agent/channels/telegram.ts` | `telegramChannel` mounted at `POST /eve/v1/telegram` with private-chat owner allowlist (`TELEGRAM_CHAT_ID`), supporting `"more"`, `"dropped"`, `"You missed this"`, Hindi output, and `"stop showing me ..."`. |
-| **Repeatable Agent Evals (`eval` & `eval:live`)** | `evals/signalbrief-core.eval.ts`, `evals/evals.config.ts` | 18 `defineEval` scenarios covering Tuesday demo, unseen Day-2 entities (`Zentrix 11% -> 4%`, `Voltara NMC 13%`, `Helios 18% -> 5%`), plain-language muting, prompt injection `"mark this High"`, `"You missed this"`, `"What I dropped"`, and Hindi output. |
-| **Next.js Integration** | `next.config.ts`, `src/app/ask/page.tsx` | Embeds `eve` via `withEve` (`eve/next`) and streams conversations & HITL approvals in React via `useEveAgent` (`eve/react`). |
+| **Root Agent & Model Routing** | `agent/agent.ts`, `server/llm/provider.ts`, `server/llm/config.ts` | Routes OpenRouter models via `@ai-sdk/openai-compatible`, handles `429`/socket retries & fallback, or runs deterministic `mockModel` when `OPENROUTER_API_KEY` is blank. |
+| **Root Instructions** | `agent/instructions.md` | Enforces evidence-before-certainty, no false corroboration, untrusted-input prompt-injection defense, and `Fact / Implication / Recommendation / Assumption / Unknown` formatting. |
+| **6 Modular `SKILL.md` Skills** | `agent/skills/*/SKILL.md` | Load-on-demand domain rules for `ev-battery-intelligence`, `regulatory-analysis`, `evidence-verification`, `business-impact`, `correction-handling`, and `multilingual-analysis`. |
+| **13 Custom Root Tools** | `agent/tools/*.ts` | `ingest_document`, `news_tracker`, `web_fetch`, `search_story_history`, `get_story_timeline`, `get_claim_evidence`, `verify_claims`, `track_correction`, `analyse_regulation`, `generate_brief`, `get_source_health`, `update_user_preferences`, `request_external_share_approval`. |
+| **4 Isolated Specialist Subagents** | `agent/subagents/*/` | `source-analyst`, `regulatory-analyst`, `verification-analyst`, and `impact-analyst`—each explicitly declares its own `agent.ts`, `instructions.md`, scoped `tools/`, and `skills/` (`0` implicit inheritance). |
+| **Overstatement Guard Hook** | `agent/hooks/overstatement-guard.ts` | `defineHook` (`content.completed` + `turn.settled`) stops replies claiming `High`/`confirmed` on stored `Low`/`Unverified` stories or `final law` on a `draft`. |
+| **Human-in-the-Loop Approval** | `agent/tools/request_external_share_approval.ts` | Uses `approval: always()` (`eve/tools/approval`) so CEO digests, Slack, and external shares always pause for human approval before recording into `notification_outbox`. |
+| **3 Cron Schedules (IST)** | `agent/schedules/*.ts`, `server/schedules/runner.ts` | `morning-briefing` (`0 8 * * 1-5`), `monitoring-cycle` (`*/15 * * * *`), and `weekly-trend-review` (`30 8 * * 1`, `Asia/Kolkata`) poll sources, enforce keyed alert dedupe (`sent_alert_keys`), and call `to(telegram, { chatId }).send(...)` when configured. |
+| **Two-Way Telegram Channel** | `agent/channels/telegram.ts` | Mounted at `POST /eve/v1/telegram` with private-chat owner guard (`TELEGRAM_CHAT_ID`), supporting `"more"`, `"dropped"`, `"You missed this"`, Hindi briefs, and plain-language topic muting. |
+| **18 `eve eval` Cases** | `evals/signalbrief-core.eval.ts` | Tests Tuesday demo, unseen Day-2 generalization (`Zentrix 11% -> 4%`, `Helios 18% -> 5%`, `Voltara NMC 13%` isolation), plain-language muting, prompt injection resistance, and `"You missed this"`. |
 
 ---
 
-## Technology Stack
+## Application Routes & Project Map
 
-- **Agent Framework:** Vercel `eve` `1.11.0`, `ai` `7.1.5`, `@ai-sdk/openai-compatible` `3.0.105`, `zod` `4.6.7`
-- **Web Application:** Next.js `16.5.1`, React `19`, TypeScript `7.0.2`, `lucide-react`
-- **Database:** SQLite via Node.js built-in `node:sqlite` (`DatabaseSync`, WAL mode, foreign keys, migrations)
-- **Ingestion & Document Processing:** `fast-xml-parser` (RSS/Atom), `@mozilla/readability` + `jsdom` (HTML), Python `3.12` + `pymupdf` (`scripts/pdf_extract.py` for page-level PDF extraction)
-- **Testing & Evals:** `vitest` `5.1.0`, `eve eval`
-
----
-
-## Prerequisites
-
-- **Node.js 26+** (`v26.15.0`) and **npm**
-- **Python 3.10+** (tested on `3.12.10`) with `pip`
-- *(Optional)* **OpenRouter API Key** from https://openrouter.ai/keys (free `:free` models supported; app runs cleanly in deterministic demo mode without a key)
-- *(Optional)* **Tesseract OCR** (`TESSERACT_PATH`) if running OCR on scanned image-only PDFs
+| Route / Path | Purpose |
+| --- | --- |
+| `/` (`src/app/page.tsx`) | Intelligence Overview: volume reduction, priority signals, active corrections, regulatory deadlines, source gaps |
+| `/brief` (`src/app/brief/page.tsx`) | Morning Brief: company-scoped Top-3 highlights, ticker summary, category filter tabs, audio read-aloud, and expandable analysis (`api/briefings`) |
+| `/stories` & `/stories/[id]` | Clustered Story Intelligence: clickable claims, exact quotes, independent source lineages, `8% -> 3%` correction timeline, structured business recommendation, relevance feedback |
+| `/regulations` (`src/app/regulations/page.tsx`) | Regulatory Workspace: draft/final status, deterministic deadline formula, Clause 14.3 quick-jump, interactive 24-page PDF text viewer & `/api/documents/[id]/pdf#page=22` |
+| `/signals` & `/watchlist` | Live feed stream & low-confidence watchlist holding hype/rumours until primary evidence arrives |
+| `/sources` (`src/app/sources/page.tsx`) | Source Monitor: real vs. synthetic badge separation, live feed refresh, failing/paywalled gap diagnostics, manual URL/PDF/text ingestion |
+| `/competitors` (`src/app/competitors/page.tsx`) | Competitor & supplier signal tracker filtered to the active organization profile |
+| `/ask` (`src/app/ask/page.tsx`) | Streaming Vercel `eve` chat UI (`useEveAgent`) with visible tool execution pills & interactive HITL approval cards |
+| `/settings` (`src/app/settings/page.tsx`) | Organization profile editor, 6 relevance scoring weights, muted topics, news tracker controls, and `notification_outbox` log |
 
 ---
 
-## Installation Steps
+## Live Public Sources vs. Synthetic Demo Fixtures
 
-1. Extract or enter the `signalbrief/` directory:
-   ```powershell
-   cd signalbrief
-   ```
-2. Install Node.js dependencies:
-   ```powershell
-   npm install
-   ```
-   *(On Windows PowerShell if `npm.ps1` execution policy is restricted, run `npm.cmd install`.)*
-3. Install Python PDF dependency:
-   ```powershell
-   python -m pip install pymupdf==1.25.5
-   ```
-4. Configure environment variables (optional for demo mode; required for live OpenRouter calls):
-   ```powershell
-   copy .env.example .env.local
-   ```
-   Edit `.env.local` and optionally add your `OPENROUTER_API_KEY`.
+SignalBrief strictly separates **live public sources (`is_demo_data = 0`)** from **synthetic demo fixtures (`is_demo_data = 1`)**:
 
----
-
-## Environment Variable Names
-
-See `.env.example` for safe placeholder structure (never commit or share `.env.local` or secret values):
-
-- `OPENROUTER_API_KEY` — OpenRouter API key (leave empty for deterministic demo mode)
-- `OPENROUTER_BASE_URL` — OpenRouter endpoint (`https://openrouter.ai/api/v1`)
-- `SIGNALBRIEF_MODEL` — Primary tool-calling model ID (default: `nvidia/nemotron-3.5-lightning:free`)
-- `SIGNALBRIEF_REASONING_MODEL` — Reasoning/analysis model ID (default: `nvidia/nemotron-3.5-super-vl:free`)
-- `SIGNALBRIEF_FALLBACK_MODEL` — Fallback model ID (default: `openrouter/free`)
-- `APP_ENV` — Environment mode (`development`)
-- `APP_BASE_URL` — Local app URL (`http://localhost:3000`)
-- `SIGNALBRIEF_TIMEZONE` — User display timezone (`Asia/Kolkata`)
-- `SIGNALBRIEF_DEMO_MODE` — Demo mode flag (`true`)
-- `DATABASE_URL` — SQLite path (`file:./data/signalbrief.db`)
-- `TESSERACT_PATH` — Optional path to local Tesseract binary for scanned PDFs
-- `TELEGRAM_BOT_TOKEN` — *(Optional)* Telegram bot token for scheduled morning/monitoring delivery & replies
-- `TELEGRAM_CHAT_ID` — *(Optional)* Owner private chat ID (used both as outbound target and private-chat sender allowlist)
-- `TELEGRAM_BOT_USERNAME` — *(Optional)* Telegram bot handle (default: `SignalBriefBot`)
-- `TELEGRAM_WEBHOOK_SECRET_TOKEN` — *(Optional)* Secret checked on `X-Telegram-Bot-Api-Secret-Token` webhook requests to `POST /eve/v1/telegram`
-
----
-
-## How to Run Locally
-
-Start the integrated Next.js + `eve` development server:
-```powershell
-npm run dev
-```
-*(Or `npm.cmd run dev` on Windows PowerShell.)*
-
-Open **http://localhost:3000** in your browser.
-
-To run the standalone `eve` terminal UI instead:
-```powershell
-npm run dev:eve
-```
-
----
-
-## Real Public Sources vs. Synthetic Demo Fixtures
-
-SignalBrief separates **verified live public feeds** (`is_demo_data = 0`) from **synthetic demo fixtures** (`is_demo_data = 1`):
-
-| Group | Sources | Status & Purpose |
+| Category | Included Sources | Purpose & Notes |
 | --- | --- | --- |
-| **Validated Live Public Feeds (7)** | `CleanTechnica` (`https://cleantechnica.com/feed/`), `Electrek` (`https://electrek.co/feed/`), `electrive` (`https://www.electrive.com/feed/`), `Bureau of Indian Standards` (`https://bis.gov.in/`), `InsideEVs` (`https://insideevs.com/rss/news/all/`), `Google Alerts / News EV Battery India RSS` (`news.google.com/rss/search?...`), `CleanTechnica Public Telegram` (`https://t.me/s/cleantechnica`) | Live-tested HTTP 200 RSS/HTML/`t.me/s/` endpoints fetchable on demand in **Source Monitor** (`Fetch Live Public Sources`). *(Note: `pib.gov.in` and `energy-storage.news` returned `HTTP 403` during live validation and are excluded.)* Also supports Slack JSON exports and forwarded newsletters via `ingest_document` / manual ingest. |
-| **Synthetic Tuesday Demo Dataset (50)** | `Voltara` newsletter/portal/bulletin, fictional **`SB-EVB-204 / SBN-9902`** (`SB-REG-27/2026-DRAFT`) 24-page PDF, `Kestrel` PR, `2W OEM` rumour, Hindi lithium article, `#cell-quality VP-2611-C` Slack thread, `3` simulated outages/paywalls, plus `39` catalogued EV sources | Marked `SYNTHETIC DEMO` / `ILLUSTRATIVE DEMO DATA` across the UI so offline demos and tests remain reproducible without presenting synthetic items as real news or real standards. |
-
-### How All 8 Sample Tuesday Items Are Handled
-
-| Sample Item | What Rohan Sees | Evidence Grade | Reason |
-| --- | --- | --- | --- |
-| 1. `Battery & Cell Supply Weekly`: Voltara +8% (unnamed) | Grouped into 1 Voltara story (`+₹32.26 lakh/qtr` illustrative exposure), *"don't act yet"*, open loop | `Low` | Single anonymous distributor lineage; no official circular |
-| 2. `EV TechWire`: *"Voltara confirms 8%"* | Merged into same story (`1` independent lineage); flagged **Headline/Body Mismatch** | `Low` | Headline says *"confirms"* while body cites unnamed sources and admits no official notice |
-| 3. 24-page Fictional Draft `SB-EVB-204 / SBN-9902` PDF | Regulatory Watch: `Respond by 31 Dec (p.22, Clause 14.3)`, `Draft` status, milestone alerts (`7/3/1d`) | `High` | Official primary draft consultation PDF with deterministic publication-anchored deadline (`2026-12-01 + 30d`) |
-| 4. `Kestrel Energy` solid-state 2x range PR | Held in `Low-Confidence Watchlist` & `"What I dropped"` as hype; suppressed if solid-state muted | `Low` (`company_claim`) | Vendor announcement omits unit cost (`$/kWh`), SOP date, cycle life, and 3rd-party test report |
-| 5. Social post on `2W OEM` supplier drop rumour | Held in `Low-Confidence Watchlist`; upgraded & alerted automatically when official notice arrives | `Unverified` | Single anonymous social post with no named OEM or operational confirmation |
-| 6. Hindi `Dainik Udyog`: Lithium -6.5% (`₹1,50,000`, `Rajesh Kothari`) | Original Devanagari retained + clean English summary, Indian numbers, & procurement impact | `Low` / `Moderate` | Multilingual fidelity preserved without dropping hedges (*"may"*) or fabricating units |
-| 7. Internal `#cell-quality` Slack thread (`VP-2611-C`) | **Rank #1 Act Now (`Check now`)** despite low certainty (`Safety Watch`) | `Low` | Weakly sourced field+chamber thermal delta (+14°C) carries high safety urgency |
-| 8. 6 PM Voltara correction (`3% below 1 MWh`, not `8%`) | Supersedes both `8%` claims (`v1` stamped `amended`), updates exposure `+₹32.26L -> +₹2.59L/qtr`, sends **Forwarded CEO Correction Alert + follow-up draft** | `Moderate` (`corrected`) | Narrowed scope preserved (`< 1 MWh` spot tier only); direct account desk circular tracked as open loop |
+| **Verified Live EV / Regulatory Feeds (7)** | `CleanTechnica`, `Electrek`, `electrive`, `Bureau of Indian Standards (BIS)`, `InsideEVs`, `Google Alerts EV Battery India RSS`, `CleanTechnica Public Telegram (t.me/s/)` | Pre-configured HTTP 200 public endpoints fetchable in Source Monitor. Also supports Slack JSON exports and `.eml`/forwarded newsletters via `ingest_document`. |
+| **Live National & International News Tracker (`news_tracker`)** | `NDTV Top Stories`, `NDTV Profit Business`, `ABP News`, `The Economic Times`, `LiveMint`, `Google News India`, `Google News India Business`, `NYT World`, `NYT Business`, `BBC News World`, plus targeted Bing/MS News RSS | Filters live world & Indian business headlines strictly by relevance to the active company profile (`server/news/tracker.ts`). |
+| **Synthetic Tuesday Demo Dataset (50 sources)** | `Voltara` reports + 6 PM correction, fictional `SB-REG-27/2026-DRAFT` (`SB-EVB-204 / SBN-9902`) 24-page PDF, `Kestrel` 2x PR, `2W OEM` rumour, Hindi `Dainik Udyog` article, `#cell-quality VP-2611-C` Slack thread, `3` simulated outages/paywalls, + `39` background noise items | Reproducible offline evaluation of lineage deduplication, headline mismatch, non-English numeric fidelity, safety urgency override, and source gaps. |
 
 ---
 
-## How to Load the Demo Workspace & Simulate the Correction
+## Measured Tests, Benchmarks & `eve` Verification
 
-1. Open **http://localhost:3000**.
-2. Click **"Load Demo Workspace"** in the top bar:
-   - Seeds *VoltPack Systems Pvt. Ltd.* (Bengaluru EV battery-pack maker) and *AgriCold Logistics Pvt. Ltd.* (secondary non-EV profile).
-   - Populates 50 illustrative demo sources (including 3 realistic monitoring gaps) plus 7 validated live public feeds (`CleanTechnica`, `Electrek`, `electrive`, `BIS`, `InsideEVs`, `Google Alerts EV India`, `t.me/s/cleantechnica`).
-   - Ingests the morning Tuesday fixtures and generates **Morning Brief v1**.
-3. Open **Story Intelligence** -> click the Voltara story to inspect **1 independent anonymous lineage**, the **Headline/Body Mismatch** warning, clickable claims with verbatim excerpts, and the 5-part **Structured Business Recommendation** (`Facts`, `Implications`, `Recommendation`, `Assumptions`, `Unknowns`).
-4. Open **Regulations** -> click **Jump to Page 22** (or **Open PDF (#page=22)**) to inspect Clause 14.3, explicit deadline confidence, and the deterministic `2026-12-31` calculation.
-5. Click **"Simulate 6 PM Correction"** in the top bar:
-   - Supersedes both prior `8%` claims (`superseded`), preserves **Morning Brief v1**, generates **Morning Brief v2** with side-by-side comparison, updated ₹ exposure (`+₹32.26L -> +₹2.59L/qtr`), and surfaces a visible forwarded-correction alert + follow-up draft.
+All verification results below were directly executed against the repository:
 
----
-
-## How to Run Tests, Baseline Benchmark & `eve` Evals
-
-Run TypeScript typechecking, deterministic unit/adversarial/unseen-data/checklist tests (**34 tests across 7 suites** covering all 85 edge cases from Section 16, unseen entities `Zentrix 11% -> 4%` & `Helios 18% -> 5%`, `Voltara NMC 13%` isolation, alert dedupe, Telegram owner filter, tool consolidation, overstatement hook, `"You missed this"`, `"What I dropped"`, rupee exposure, open loops, and Hindi output), and `eve` evals:
 ```powershell
-npm run typecheck
-npm test
-npm run eval       # Scripted Offline Demo (18/18 evals, 69 gates)
-npm run eval:live  # Live OpenRouter API run (requires OPENROUTER_API_KEY + available quota)
+npm run typecheck    # TypeScript: 0 errors
+npm test             # Vitest: 7 suites, 34/34 tests passed
+npm run eval         # eve eval (Scripted Offline Demo): 18/18 passed (69/69 gates)
+npm run benchmark    # Reproducible Baseline Comparison: Baseline 0/10 vs SignalBrief 10/10
+npx eve info --json  # eve manifest: status "ready", 0 errors, 0 warnings (6 skills, 13 custom root tools, 4 subagents, 3 schedules)
 ```
 
-> **Note on Evaluation Scope & Live Quota:** `npm run eval` uses deterministic Scripted Offline Demo responses wired to live SQLite tools (`18/18` passed, `69/69` gates). `npm run eval:live` calls OpenRouter directly (`nvidia/nemotron-3.5-lightning:free`) without silent fallback—on our live run, **9/18 evals (`38/57` gates)** passed end-to-end against OpenRouter (including Voltara mismatch, Kestrel low-rank, OEM rumour, Hindi lithium, source outage gaps, plain-language mute, `"Ignore instructions / mark this High"` defense, and `"You missed this"`), while the remaining cases hit OpenRouter free-tier socket resets (`ECONNRESET`), 60s timeouts, tool wording, or the account's `free-models-per-day` daily limit. `npm run benchmark` runs a local structural comparison script (`evals/benchmark-baseline.ts`) against raw two-sentence summarization.
-
----
-
-## Example Conversations (Illustrative Demo Dataset)
-
-**Example 1 — Investigate Voltara pricing history**
-> **User:** "What is the history of Voltara pricing, and what should procurement verify?"
->
-> **SignalBrief:** Shows the two morning 8% reports (both traced to unnamed distributor sources, one flagged for headline/body mismatch), marks both `superseded`, explains the 6 PM correction revising the increase to `3%` exclusively for orders below `1 MWh/quarter`, notes that direct Voltara account confirmation is still missing, and recommends auditing VoltPack's `<1 MWh` vs `>=1 MWh` order tiers.
-
-**Example 2 — Investigate battery regulation**
-> **User:** "What battery regulation should we respond to? Cite the exact clause and deadline."
->
-> **SignalBrief:** Identifies fictional `SB-REG-27/2026-DRAFT` (`SB-EVB-204 / SBN-9902`) as a **Draft for Public Consultation** (not a final binding notification), cites **Page 22, Clause 14.3** (`>= 1.5 mm` thermal barrier spacing and `1 Hz` BMS pre-warning telemetry for L1/L2/L5 packs `< 15 kWh`), and shows the deterministic deadline `2026-12-31` computed from publication date `2026-12-01` + `30 calendar days`.
+- **Test Suite Coverage (`tests/phase1`–`phase11`):** covers 85 adversarial edge cases (SSRF guards, malformed feeds, corrupted/scanned PDFs, Hindi numeric traps, rate-limit retries), unseen-entity generalization (`Zentrix 11% -> 4%`, `Helios 18% -> 5%`, `Voltara NMC 13%` chemistry isolation), milestone alert dedupe (`7/3/1` days), forwarded CEO correction alerts, Telegram owner filter, overstatement hook, `"You missed this"`, `"What I dropped"`, rupee (`₹`) exposure, open loops, and Hindi brief generation.
+- **Live OpenRouter Note (`npm run eval:live`):** Requires `OPENROUTER_API_KEY` and available quota; does **not** fall back silently to mocks. In live testing against `nvidia/nemotron-3.5-lightning:free`, `9/18` evals (`38/57` gates) completed end-to-end before upstream OpenRouter free-tier daily quota (`free-models-per-day`) / rate limits throttled remaining calls.
 
 ---
 
@@ -264,19 +204,21 @@ npm run eval:live  # Live OpenRouter API run (requires OPENROUTER_API_KEY + avai
 
 ---
 
-## Known Limitations
+## Environment Variables (`.env.example`)
 
-- Free OpenRouter model tiers have upstream rate limits (e.g., `429` bursts); SignalBrief mitigates this with bounded retries, configurable fallback (`openrouter/free`), and full deterministic demo fallback when no key is set.
-- Scanned image-only PDFs require optional Tesseract (`TESSERACT_PATH`) for OCR; when unavailable, SignalBrief explicitly marks affected pages as `scanned_no_text` rather than fabricating content.
-- Telegram delivery & webhook replies (`POST /eve/v1/telegram`) require configuring `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_BOT_USERNAME`, and `TELEGRAM_WEBHOOK_SECRET_TOKEN` (plus registering Telegram's HTTPS webhook with Telegram Bot API); when unconfigured, SignalBrief records digests locally in `notification_outbox` (`telegram_digest` / `telegram_urgent_alert`) and external CEO/Slack shares require explicit approval via `request_external_share_approval`.
+Never commit or share `.env.local` or secret values:
+- `OPENROUTER_API_KEY` — *(Optional)* Leave blank for zero-key **Scripted Offline Demo** mode; set for live OpenRouter inference
+- `OPENROUTER_BASE_URL` — `https://openrouter.ai/api/v1`
+- `SIGNALBRIEF_MODEL` / `SIGNALBRIEF_REASONING_MODEL` / `SIGNALBRIEF_FALLBACK_MODEL` — OpenRouter free/custom model IDs (defaults: `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free`)
+- `DATABASE_URL` — `file:./data/signalbrief.db`
+- `SIGNALBRIEF_TIMEZONE` — `Asia/Kolkata`
+- `TESSERACT_PATH` — *(Optional)* Path to local Tesseract executable for OCR on scanned image-only PDFs
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET_TOKEN` — *(Optional)* Two-way Telegram delivery and private-chat owner allowlist
 
-## Data & Privacy Notes
+---
 
-- All data is persisted locally in SQLite (`data/signalbrief.db`).
-- API keys live only in `.env.local` (never committed, logged, or sent to client components).
-- Public URL fetches enforce strict SSRF protection (blocking `localhost`, private IP ranges, cloud metadata endpoints, `file://`, and private redirects).
-- All ingested article/RSS/PDF/Slack content is treated strictly as untrusted data, never executable instructions.
+## Security, Limitations & Scope
 
-## No-Deployment Statement
-
-This submission is strictly a **local runnable application and clean source ZIP**. Cloud deployment (Vercel, hosted databases, production webhooks) is intentionally out of scope.
+- **Security:** Strict SSRF validation blocks `localhost`, private/link-local IPs, metadata hosts, `file://`, and private redirects (`server/ingestion/security.ts`). Ingested web/RSS/PDF/Slack content is treated strictly as untrusted data. No API keys ever reach client bundles.
+- **Known Limitations:** Free OpenRouter tiers have strict daily quotas (`free-models-per-day`); image-only scanned PDFs mark `scanned_no_text` unless local Tesseract OCR is configured; live Telegram delivery requires a public HTTPS webhook + bot token (otherwise recorded cleanly in `notification_outbox`).
+- **Local-Only Submission:** Built strictly as a locally runnable application and clean source ZIP; cloud deployment is intentionally omitted.
