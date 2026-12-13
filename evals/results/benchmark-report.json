@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-12T08:21:48.380Z",
+  "generatedAt": "2026-12-13T14:33:00.756Z",
   "datasetName": "SignalBrief Fixed Tuesday EV Battery + Ambiguous Regulatory Evaluation Dataset",
   "datasetDocumentCount": 14,
-  "durationMs": 1772,
+  "durationMs": 1234,
   "baselineName": "Generic Per-Article Extractive Summarization Baseline",
   "baselineScore": {
     "passed": 0,
@@ -69,7 +69,7 @@
       "expectedOutput": "Supersedes both 8% claims, extracts 3% (<1 MWh), preserves v1 + 8% history",
       "baselineActual": "Outputs disconnected 8% and 3% bullets without claim supersession or briefing diff",
       "baselinePassed": false,
-      "signalBriefActual": "superseded=2, active=Voltara LFP cell price increase is 3% (superseding 8% r, v1=amended",
+      "signalBriefActual": "superseded=2, active=Voltara LFP price adjustment is 3% (superseding 8% repo, v1=amended",
       "signalBriefPassed": true
     },
     {
@@ -97,7 +97,7 @@
       "dimension": "business_relevance",
       "testInputSummary": "Short Slack thread (#cell-quality VP-2611-C) vs long Kestrel PR",
       "expectedOutput": "Safety watch VP-2611-C outranks Kestrel despite Low initial evidence",
-      "baselineActual": "Length-weighted top story: Draft Amendments to AIS-156 / IS 17855 Battery Pac",
+      "baselineActual": "Length-weighted top story: Draft Amendments to SB-EVB-204 / SBN-9902 Battery ",
       "baselinePassed": false,
       "signalBriefActual": "VP-2611-C=86.8/100 (safety_watch=1) vs Kestrel=32.6/100",
       "signalBriefPassed": true
@@ -109,13 +109,13 @@
       "expectedOutput": "Score drops sharply (< 20/100) for non-EV cold-chain company profile",
       "baselineActual": "Company-agnostic summary assigns identical relevance regardless of profile",
       "baselinePassed": false,
-      "signalBriefActual": "VoltPack=69.3/100 vs AgriCold=5.9/100",
+      "signalBriefActual": "VoltPack=67.8/100 vs AgriCold=5.9/100",
       "signalBriefPassed": true
     },
     {
       "id": "BM-08",
       "dimension": "regulatory_extraction",
-      "testInputSummary": "24-page Draft AIS-156 PDF (published 2026-12-01, 30 calendar days)",
+      "testInputSummary": "24-page Draft SB-EVB-204 PDF (published 2026-12-01, 30 calendar days)",
       "expectedOutput": "Draft status, Page 22 Clause 14.3, deterministic deadline 2026-12-31",
       "baselineActual": "No page/clause extractor or deterministic date calculation",
       "baselinePassed": false,

@@ -23,6 +23,7 @@ interface BriefingItem {
   safetyWatch: boolean;
   hasCorrection: boolean;
   whatWouldChangeThis?: string | null;
+  exposureInRupees?: string | null;
 }
 
 interface BriefingRecordView {
@@ -31,6 +32,7 @@ interface BriefingRecordView {
   generated_at: string;
   status: string;
   amendment_note: string | null;
+  hindiDigest?: string;
   content: {
     organizationName: string;
     isIllustrativeDemo: boolean;
@@ -54,6 +56,24 @@ interface BriefingRecordView {
       sourceName: string;
       lastError: string;
       consecutiveFailures: number;
+    }>;
+    droppedCounts?: {
+      totalDropped: number;
+      duplicates: number;
+      hype: number;
+      rumours: number;
+      mutedOrLow: number;
+    };
+    droppedItems?: Array<{
+      title: string;
+      reason: string;
+      bucket: string;
+    }>;
+    openLoops?: Array<{
+      storyId: string;
+      conditionText: string;
+      draftQuestion: string | null;
+      status: string;
     }>;
   };
 }
@@ -79,6 +99,11 @@ function BriefingSection({ title, items }: { title: string; items: BriefingItem[
                   <span className="badge badge-slate">
                     {item.sourceCount} source(s) · {item.independentSourceCount} independent lineage
                   </span>
+                  {item.exposureInRupees && (
+                    <span className="badge badge-amber" title="Illustrative rupee exposure">
+                      {item.exposureInRupees}
+                    </span>
+                  )}
                 </div>
               </div>
               <ActionBadge action={item.recommendedAction} />
@@ -125,6 +150,8 @@ export default function MorningBriefPage() {
   const { orgId, refreshTick, loadDemo, simulateCorrection } = useSignalBrief();
   const [briefings, setBriefings] = useState<BriefingRecordView[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
+  const [briefLanguage, setBriefLanguage] = useState<"en" | "hi">("en");
+  const [showDropped, setShowDropped] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [recipient, setRecipient] = useState("CEO & Leadership Team");
   const [shareStatus, setShareStatus] = useState<string | null>(null);
@@ -318,6 +345,24 @@ export default function MorningBriefPage() {
           )}
           {active && (
             <>
+              <div style={{ display: "inline-flex", border: "1px solid var(--border-strong)", borderRadius: 8, overflow: "hidden" }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm${briefLanguage === "en" ? " btn-primary" : ""}`}
+                  style={{ border: "none", borderRadius: 0 }}
+                  onClick={() => setBriefLanguage("en")}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm${briefLanguage === "hi" ? " btn-primary" : ""}`}
+                  style={{ border: "none", borderRadius: 0 }}
+                  onClick={() => setBriefLanguage("hi")}
+                >
+                  हिन्दी (Hindi)
+                </button>
+              </div>
               <button type="button" className="btn btn-sm" onClick={exportMarkdownBrief}>
                 <Download size={14} /> Export .md
               </button>
@@ -474,6 +519,95 @@ export default function MorningBriefPage() {
           <BriefingSection title="Regulatory Watch" items={active.content.regulatoryWatch} />
           <BriefingSection title="Emerging Signals" items={active.content.emergingSignals} />
           <BriefingSection title="Low-Confidence Watchlist" items={active.content.lowConfidenceWatchlist} />
+
+          {briefLanguage === "hi" && active.hindiDigest && (
+            <section className="card" style={{ borderColor: "#2563eb" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <h2 className="section-title" style={{ margin: 0 }}>
+                  हिन्दी मॉर्निंग ब्रीफ (Scannable Hindi Digest · v{active.version})
+                </h2>
+                <button type="button" className="btn btn-sm" onClick={() => setBriefLanguage("en")}>
+                  Back to English
+                </button>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  whiteSpace: "pre-wrap",
+                  fontFamily: "inherit",
+                  fontSize: 13.5,
+                  lineHeight: 1.65,
+                  background: "var(--surface-subtle)",
+                  padding: 14,
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                }}
+              >
+                {active.hindiDigest}
+              </pre>
+            </section>
+          )}
+
+          {active.content.openLoops && active.content.openLoops.length > 0 && (
+            <section className="card">
+              <h2 className="section-title">Open Loops (Unverified Items to Resolve)</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {active.content.openLoops.map((loop, idx) => (
+                  <div key={`${loop.storyId}-${idx}`} className="card-subtle">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 13 }}>{loop.conditionText}</strong>
+                      <span className="badge badge-amber">{loop.status}</span>
+                    </div>
+                    {loop.draftQuestion && (
+                      <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 4 }}>
+                        <strong>Suggested follow-up:</strong> {loop.draftQuestion}
+                      </div>
+                    )}
+                    <div style={{ marginTop: 6 }}>
+                      <Link href={`/stories/${loop.storyId}`} className="btn btn-sm">
+                        Inspect Story
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {active.content.droppedItems && active.content.droppedItems.length > 0 && (
+            <section className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div>
+                  <h2 className="section-title" style={{ margin: 0 }}>
+                    What I Dropped ({active.content.droppedCounts?.totalDropped ?? active.content.droppedItems.length} filtered out)
+                  </h2>
+                  {active.content.droppedCounts && (
+                    <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
+                      Duplicates collapsed: {active.content.droppedCounts.duplicates} · Unverified hype/PR:{" "}
+                      {active.content.droppedCounts.hype} · Rumours: {active.content.droppedCounts.rumours} · Muted/Low:{" "}
+                      {active.content.droppedCounts.mutedOrLow}
+                    </div>
+                  )}
+                </div>
+                <button type="button" className="btn btn-sm" onClick={() => setShowDropped((v) => !v)}>
+                  {showDropped ? "Hide Details" : "Inspect Dropped Items"}
+                </button>
+              </div>
+              {showDropped && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+                  {active.content.droppedItems.map((d, idx) => (
+                    <div key={idx} className="card-subtle" style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                      <div>
+                        <strong style={{ fontSize: 13 }}>{d.title}</strong>
+                        <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>{d.reason}</div>
+                      </div>
+                      <span className="badge badge-slate">{d.bucket.toUpperCase()}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="card">
             <h2 className="section-title">Monitoring Gaps & Source Failures</h2>

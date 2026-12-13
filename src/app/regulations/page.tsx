@@ -71,7 +71,10 @@ export default function RegulationsPage() {
       .then((d) => {
         const pg = (d.pages ?? []) as PageRow[];
         setPages(pg);
-        const relPage = selectedItem.relevantSections[0]?.pageNumber ?? pg[0]?.page_number ?? 1;
+        const primarySec =
+          selectedItem.relevantSections.find((s) => s.pageNumber === 22 || /14\.3/i.test(s.clause)) ??
+          selectedItem.relevantSections[0];
+        const relPage = primarySec?.pageNumber ?? pg[0]?.page_number ?? 1;
         setActivePageNum(relPage);
       });
   }, [selectedItem]);
@@ -208,7 +211,9 @@ export default function RegulationsPage() {
                           if (sec.pageNumber) setActivePageNum(sec.pageNumber);
                         }}
                       >
-                        Page {sec.pageNumber ?? "?"}: {sec.clause}
+                        {sec.clause === `Page ${sec.pageNumber}`
+                          ? `Page ${sec.pageNumber ?? "?"}: ${sec.sectionHeading}`
+                          : `Page ${sec.pageNumber ?? "?"}: ${sec.clause}`}
                       </button>
                     ))}
                   </div>

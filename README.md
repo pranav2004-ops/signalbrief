@@ -51,7 +51,7 @@ SQLite Persistence (WAL + Foreign Keys + Migrations + Audit Log + Snapshots)
         └──► 100-Point Company Relevance Scorer & Feedback Learning
         │
         ▼
-Vercel eve Agent (agent/agent.ts + instructions.md + 6 Skills + 18 Tools + 4 Subagents + 3 Schedules)
+Vercel eve Agent (agent/agent.ts + instructions.md + 6 Skills + 11 Consolidated Tools + 4 Subagents + 3 Schedules)
         │
         ▼
 Next.js 16 + React 19 Intelligence Workspace (useEveAgent + withEve)
@@ -229,11 +229,11 @@ npm run eval:live  # Live OpenRouter API run (requires OPENROUTER_API_KEY + avai
 ## Screenshots
 
 Captured from the running local application in `docs/screenshots/`:
-- `docs/screenshots/01-overview.png` — Overview dashboard with volume reduction, source health gaps, and priority signals
-- `docs/screenshots/02-morning-brief.png` — Morning Brief v2 with side-by-side `8% -> 3%` correction diff, Act Now, Regulatory Watch, and Monitoring Gaps
-- `docs/screenshots/03-voltara-story-detail.png` — Voltara Story Detail showing Headline/Body Mismatch banner, relevance breakdown, superseded claims, and timeline
-- `docs/screenshots/04-regulations-page22.png` — Regulatory Workspace showing Draft status, deterministic deadline basis, and Page 22 Clause 14.3 viewer
-- `docs/screenshots/05-ask-signalbrief.png` — Ask SignalBrief (`useEveAgent`) running live OpenRouter tool calls against SQLite
+- `docs/screenshots/01-overview.png` — Overview dashboard (`13 docs -> 11 stories`) with source health gaps, correction alert, and priority signals (`VP-2611-C` & `SB-EVB-204 / SBN-9902`)
+- `docs/screenshots/02-morning-brief.png` — Morning Brief v2 with `English / हिन्दी` switcher, side-by-side `8% -> 3%` correction diff, Act Now, rupee exposure, Open Loops, and What I Dropped
+- `docs/screenshots/03-voltara-story-detail.png` — Voltara Story Detail showing Headline/Body Mismatch banner, `2` independent lineages, relevance breakdown, superseded claims, and timeline
+- `docs/screenshots/04-regulations-page22.png` — Regulatory Workspace showing Draft `SB-REG-27/2026-DRAFT` (`SB-EVB-204 / SBN-9902`), deterministic deadline basis, and Page 22 Clause 14.3.1 viewer
+- `docs/screenshots/05-ask-signalbrief.png` — Ask SignalBrief (`useEveAgent`) showing live `eve` tool calls (`search_story_history`, `get_story_timeline`, `get_claim_evidence`) against SQLite
 
 ---
 

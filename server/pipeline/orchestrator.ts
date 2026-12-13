@@ -475,14 +475,28 @@ export async function loadDemoWorkspace(db: DatabaseSync, options: { reset?: boo
   seedValidatedLivePublicSources(db, DEMO_ORG_ID);
 
   // Idempotency check: if demo morning briefing already exists and reset is false, return cleanly
+  // (auto-reset if stale pre-Part-1..3 fixtures or briefings without droppedItems/openLoops remain)
   const existingStories = db
     .prepare("SELECT id FROM stories WHERE organization_id = ?")
     .all(DEMO_ORG_ID) as Array<{ id: string }>;
   const existingBriefings = db
-    .prepare("SELECT id FROM briefings WHERE organization_id = ? ORDER BY version DESC LIMIT 1")
-    .all(DEMO_ORG_ID) as Array<{ id: string }>;
+    .prepare("SELECT id, content_json FROM briefings WHERE organization_id = ? ORDER BY version DESC LIMIT 1")
+    .all(DEMO_ORG_ID) as Array<{ id: string; content_json: string }>;
+  const hasLegacyRegulatory = Boolean(
+    db.prepare("SELECT id FROM regulatory_items WHERE document_number = 'BIS-TED-27/2026-DRAFT' LIMIT 1").get(),
+  );
+  const latestHasUpgradedBriefFields =
+    existingBriefings.length > 0 &&
+    (() => {
+      try {
+        const parsed = JSON.parse(existingBriefings[0]!.content_json) as Record<string, unknown>;
+        return Array.isArray(parsed.droppedItems) && Array.isArray(parsed.openLoops);
+      } catch {
+        return false;
+      }
+    })();
 
-  if (!options.reset && existingStories.length >= 6 && existingBriefings.length > 0) {
+  if (!options.reset && !hasLegacyRegulatory && latestHasUpgradedBriefFields && existingStories.length >= 6 && existingBriefings.length > 0) {
     const countRow = db.prepare("SELECT COUNT(*) AS cnt FROM articles").get() as { cnt: number };
     return {
       organizationId: DEMO_ORG_ID,
@@ -491,6 +505,29 @@ export async function loadDemoWorkspace(db: DatabaseSync, options: { reset?: boo
       briefingId: existingBriefings[0]!.id,
       alreadyLoaded: true,
     };
+  }
+
+  if (!options.reset && (hasLegacyRegulatory || (existingStories.length > 0 && !latestHasUpgradedBriefFields))) {
+    db.exec(`
+      DELETE FROM notification_outbox;
+      DELETE FROM user_feedback;
+      DELETE FROM watchlist;
+      DELETE FROM briefings;
+      DELETE FROM corrections;
+      DELETE FROM regulatory_items;
+      DELETE FROM story_events;
+      DELETE FROM claim_evidence;
+      DELETE FROM claims;
+      DELETE FROM story_articles;
+      DELETE FROM stories;
+      DELETE FROM article_pages;
+      DELETE FROM article_snapshots;
+      DELETE FROM articles;
+      DELETE FROM source_fetch_logs;
+      DELETE FROM ingestion_runs;
+    `);
+    seedProfilesAndSources(db);
+    seedValidatedLivePublicSources(db, DEMO_ORG_ID);
   }
 
   const runId = createId("run");

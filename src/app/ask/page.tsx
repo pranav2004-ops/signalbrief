@@ -77,7 +77,18 @@ export default function AskSignalBriefPage() {
       </section>
 
       {agent.error && (
-        <div className="alert-banner alert-red">Agent error: {agent.error.message}</div>
+        <div className="alert-banner alert-red" style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+          <div>
+            <strong>Agent error:</strong> {agent.error.message}
+          </div>
+          {/rate limit|free-models-per-day|429/i.test(agent.error.message) && (
+            <div style={{ fontSize: 12.5 }}>
+              OpenRouter&apos;s free daily request cap has been reached on this API key. Try again after quota resets, use a
+              funded key, or leave <span className="mono">OPENROUTER_API_KEY</span> blank in <span className="mono">.env.local</span> to
+              run <strong>Scripted Offline Demo</strong> mode against live SQLite tools.
+            </div>
+          )}
+        </div>
       )}
 
       <section className="card" style={{ minHeight: 380, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -93,7 +104,14 @@ export default function AskSignalBriefPage() {
             </div>
           </div>
         ) : (
-          agent.messages.map((message) => {
+          agent.messages
+            .filter((message) => {
+              if (message.role === "user") return true;
+              return message.parts.some(
+                (part) => part.type === "tool" || (part.type === "text" && part.text.trim().length > 0),
+              );
+            })
+            .map((message) => {
             const isUser = message.role === "user";
             return (
               <article
