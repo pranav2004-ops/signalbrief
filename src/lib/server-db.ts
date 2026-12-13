@@ -8,6 +8,9 @@ export function getInitializedDb() {
   const orgs = listOrganizations(db);
   if (orgs.length === 0) {
     seedProfilesAndSources(db);
+    // Remove demo-only sources so a fresh DB starts clean without dummy feeds
+    db.prepare("DELETE FROM sources WHERE is_demo_data = 1 OR url LIKE '%demo.signalbrief.local%'").run();
+    db.prepare("UPDATE organizations SET name = REPLACE(name, ' (Illustrative Fictional Company)', ''), is_demo_data = 0").run();
   }
   return db;
 }

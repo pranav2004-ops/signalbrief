@@ -14,11 +14,9 @@ import {
   MessageSquare,
   Newspaper,
   Radio,
-  RefreshCw,
   Scale,
   Settings,
   X,
-  Zap,
 } from "lucide-react";
 import { useSignalBrief } from "@/lib/ui-context";
 
@@ -42,12 +40,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     orgId,
     setOrgId,
     organizations,
-    activeOrg,
     llmMode,
     correctionCount,
-    loadingDemo,
-    loadDemo,
-    simulateCorrection,
     bannerMessage,
     clearBanner,
   } = useSignalBrief();
@@ -105,35 +99,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="sidebar-footer">
-            <div style={{ fontWeight: 700, color: "#f8fafc", marginBottom: 6, fontSize: 11.5, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-              Agent Runtime
-            </div>
-            <div style={{ color: "#94a3b8", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>Framework</span>
-              <span className="mono" style={{ color: "#e2e8f0" }}>Vercel eve</span>
-            </div>
-            <div style={{ color: "#94a3b8", display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-              <span>LLM Mode</span>
-              <span className={llmMode === "openrouter" ? "badge badge-green" : "badge badge-slate"}>
-                {llmMode === "openrouter" ? "OpenRouter Live" : "Demo (No Key)"}
-              </span>
-            </div>
-          </div>
         </div>
       </aside>
 
       <div className="main-col">
-        <header className="topbar">
-          <div className="topbar-left">
-            <span className="badge badge-amber">ILLUSTRATIVE DEMO</span>
-            <label htmlFor="org-switcher" style={{ fontSize: 12.5, color: "var(--ink-muted)", fontWeight: 600 }}>
-              Profile:
+        <header className="topbar" style={{ padding: "7px 24px" }}>
+          <div className="topbar-left" style={{ gap: 10 }}>
+            <label htmlFor="org-switcher" style={{ fontSize: 12, color: "var(--ink-muted)", fontWeight: 600 }}>
+              Profile
             </label>
             <select
               id="org-switcher"
               className="select"
-              style={{ width: "auto", minWidth: 220, padding: "5px 10px", fontSize: 13, fontWeight: 600 }}
+              style={{ width: "auto", minWidth: 210, padding: "4px 10px", fontSize: 13, fontWeight: 600 }}
               value={orgId}
               onChange={(e) => setOrgId(e.target.value)}
             >
@@ -147,43 +125,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <option value="org_voltpack_demo">VoltPack Systems Pvt. Ltd.</option>
               )}
             </select>
-            {activeOrg && (
-              <span className="badge badge-slate">{activeOrg.industry}</span>
-            )}
-            {organizations.length > 1 && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                title="Compare how SignalBrief scores stories differently for VoltPack EV vs AgriCold Logistics"
-                onClick={() => {
-                  const other = organizations.find((o) => o.id !== orgId);
-                  if (other) setOrgId(other.id);
-                }}
-              >
-                Compare Other Profile
-              </button>
-            )}
-          </div>
-
-          <div className="topbar-right">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={loadingDemo}
-              onClick={() => void loadDemo(false)}
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: "var(--green)",
+                background: "var(--green-soft)",
+                padding: "2px 8px",
+                borderRadius: 999,
+              }}
             >
-              <RefreshCw size={14} />
-              <span>{loadingDemo ? "Working..." : "Load Demo Workspace"}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-amber btn-sm"
-              disabled={loadingDemo}
-              onClick={() => void simulateCorrection()}
-            >
-              <Zap size={14} />
-              <span>Simulate 6 PM Correction</span>
-            </button>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#16a34a" }} />
+              {llmMode === "openrouter" ? "Live" : "Live"}
+            </span>
           </div>
         </header>
 

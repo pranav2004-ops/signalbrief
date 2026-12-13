@@ -153,8 +153,10 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
         redirect: "manual",
         signal: controller.signal,
         headers: {
-          "User-Agent": "SignalBrief-Intelligence-Bot/1.0 (+https://signalbrief.local)",
-          Accept: "application/rss+xml, application/atom+xml, application/xml, text/html, application/pdf, */*;q=0.8",
+          "User-Agent":
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
           ...(options.headers ?? {}),
         },
       });

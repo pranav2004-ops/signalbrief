@@ -347,7 +347,7 @@ export function extractClaimsFromArticle(
   }
 
   // 7. Slack Thermal Event Thread
-  if (lower.includes("vp-2611-c") || lower.includes("thermal")) {
+  if (lower.includes("vp-2611-c") || (lower.includes("#cell-quality") && lower.includes("thermal"))) {
     return [
       ExtractedClaimSchema.parse({
         claimText:
@@ -392,10 +392,26 @@ export function extractClaimsFromArticle(
           ? "unverified"
           : "reported";
 
+  const rawTitle = article.title.trim();
+  const fallbackSnippet = firstMatchingSentence(article.body_text, /./).trim();
+  const claimText =
+    rawTitle.length >= 5
+      ? rawTitle
+      : fallbackSnippet.length >= 5
+        ? fallbackSnippet
+        : `Reported item: ${rawTitle || "Untitled webpage"}`;
+  const subject = rawTitle.split(/\s+/).slice(0, 4).join(" ").trim() || "Reported update";
+  const quotedText =
+    fallbackSnippet.length >= 3
+      ? fallbackSnippet
+      : rawTitle.length >= 3
+        ? rawTitle
+        : "No extractable body text available";
+
   return [
     ExtractedClaimSchema.parse({
-      claimText: article.title,
-      subject: article.title.split(/\s+/).slice(0, 4).join(" "),
+      claimText,
+      subject,
       predicate: "reported_development",
       claimType: "general_signal",
       claimStatus: status,
@@ -406,7 +422,7 @@ export function extractClaimsFromArticle(
       applicabilityText: null,
       validFrom: article.published_at ?? null,
       validTo: null,
-      quotedText: firstMatchingSentence(article.body_text, /./),
+      quotedText,
       pageNumber: null,
       sectionHeading: null,
       paragraphIndex: 0,

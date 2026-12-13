@@ -10,6 +10,7 @@ import {
   listStories,
 } from "@server/database/repositories";
 import { loadLlmConfig, summarizeLlmConfigSafe } from "@server/llm/config";
+import { ensureNewsTrackerSchedulerStarted } from "@server/news/scheduler";
 
 export const runtime = "nodejs";
 
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
 
   const org = getOrganization(db, orgId) ?? listOrganizations(db)[0] ?? null;
   const activeOrgId = org?.id ?? orgId;
+  ensureNewsTrackerSchedulerStarted(activeOrgId);
   const organizations = listOrganizations(db);
   const stories = listStories(db, activeOrgId);
   const articles = listArticlesByOrg(db, activeOrgId);
@@ -37,16 +39,57 @@ export async function GET(request: Request) {
     )
     .all(activeOrgId) as Array<Record<string, unknown>>;
 
-  const recentEvents = db
+  const recentEventsRaw = db
     .prepare(
-      `SELECT se.*, s.title AS story_title
+      `SELECT se.id,
+              se.story_id,
+              se.event_type,
+              se.title,
+              se.description,
+              MAX(se.occurred_at) AS occurred_at,
+              s.title AS story_title,
+              s.category AS story_category,
+              s.relevance_score,
+              s.canonical_summary,
+              COUNT(*) AS event_count
        FROM story_events se
        JOIN stories s ON s.id = se.story_id
        WHERE s.organization_id = ?
-       ORDER BY se.occurred_at DESC
-       LIMIT 12`,
+         AND s.is_demo_data = 0
+         AND s.relevance_score >= 65
+       GROUP BY se.story_id
+       ORDER BY occurred_at DESC
+       LIMIT 8`,
     )
-    .all(activeOrgId) as Array<Record<string, unknown>>;
+    .all(activeOrgId) as Array<{
+    id: string;
+    story_id: string;
+    event_type: string;
+    title: string;
+    description: string;
+    occurred_at: string;
+    story_title: string;
+    story_category: string;
+    relevance_score: number;
+    canonical_summary: string;
+    event_count: number;
+  }>;
+
+  const recentEvents = recentEventsRaw.map((ev) => {
+    const titleLower = (ev.story_title ?? "").trim().toLowerCase();
+    const desc = (ev.description ?? "").trim();
+    const isDupTitle = !desc || desc.toLowerCase() === titleLower;
+    const cleanSummary =
+      ev.event_count > 1
+        ? `${ev.event_count} updates tracked — latest: ${isDupTitle ? ev.title : desc}`
+        : isDupTitle
+          ? ev.title
+          : `${ev.title}: ${desc}`;
+    return {
+      ...ev,
+      description: cleanSummary,
+    };
+  });
 
   const watchlist = db
     .prepare(
@@ -74,6 +117,36 @@ export async function GET(request: Request) {
 
   const llmConfig = summarizeLlmConfigSafe(loadLlmConfig());
 
+  const priorityStories = stories.slice(0, 6).map((s) => {
+    const titleLower = s.title.trim().toLowerCase();
+    const rawSummary = (s.canonical_summary ?? "").trim();
+    let briefSummary = rawSummary;
+
+    if (!briefSummary || briefSummary.toLowerCase() === titleLower) {
+      const art = db
+        .prepare(
+          `SELECT a.body_text FROM articles a
+           JOIN story_articles sa ON sa.article_id = a.id
+           WHERE sa.story_id = ? LIMIT 1`,
+        )
+        .get(s.id) as unknown as { body_text?: string } | undefined;
+      const body = (art?.body_text ?? "").replace(/\s+/g, " ").trim();
+      const sentences = body
+        .split(/(?<=[.!?])\s+/)
+        .map((x) => x.trim())
+        .filter((x) => x.length >= 20 && x.toLowerCase() !== titleLower);
+      briefSummary =
+        sentences.slice(0, 2).join(" ") ||
+        body.slice(0, 220) ||
+        `${s.title} — tracked for ${org?.industry ?? "your company"}.`;
+    }
+
+    return {
+      ...s,
+      brief_summary: briefSummary,
+    };
+  });
+
   return NextResponse.json({
     org,
     organizations,
@@ -89,7 +162,7 @@ export async function GET(request: Request) {
       sourcesFailing: sources.filter((s) => s.consecutive_failures > 0 || s.status_mode === "unavailable").length,
       watchlist: watchlist.length,
     },
-    priorityStories: stories.slice(0, 6),
+    priorityStories,
     corrections,
     regulatoryItems: regItems,
     recentEvents,

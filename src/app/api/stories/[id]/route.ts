@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getInitializedDb } from "@/lib/server-db";
-import { getStoryDetail } from "@server/database/repositories";
+import { getOrganization, getStoryDetail } from "@server/database/repositories";
 import { detectHeadlineBodyMismatch } from "@server/claims/extractor";
+import { buildStoryBriefExplanation } from "@server/briefing/explanation";
 
 export const runtime = "nodejs";
 
@@ -21,8 +22,17 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     }))
     .filter((m) => m.mismatch);
 
+  const org = getOrganization(db, detail.story.organization_id);
+  const briefExplanation = buildStoryBriefExplanation({
+    story: detail.story,
+    articles: detail.articles,
+    claims: detail.claims,
+    org,
+  });
+
   return NextResponse.json({
     ...detail,
+    briefExplanation,
     headlineMismatches,
     relevanceBreakdown: JSON.parse(detail.story.relevance_breakdown_json || "{}"),
     missingEvidence: JSON.parse(detail.story.missing_evidence_json || "[]"),

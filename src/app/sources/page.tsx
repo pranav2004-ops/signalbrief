@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Play, Plus } from "lucide-react";
+import Link from "next/link";
+import { Globe, Plus } from "lucide-react";
 import { useSignalBrief } from "@/lib/ui-context";
 import { formatIst } from "@/components/Badges";
 
@@ -23,18 +24,32 @@ interface SourceRow {
   is_demo_data: number;
 }
 
+interface TrackedStoryRow {
+  id: string;
+  title: string;
+  canonical_summary: string;
+  relevance_score: number;
+  relevance_explanation: string;
+  evidence_label: string;
+  recommended_action: string;
+  last_updated_at: string;
+  original_url: string;
+  body_text: string;
+  source_name: string;
+}
+
 export default function SourceMonitorPage() {
   const { orgId, refreshTick, triggerRefresh } = useSignalBrief();
   const [sources, setSources] = useState<SourceRow[]>([]);
+  const [trackedStories, setTrackedStories] = useState<TrackedStoryRow[]>([]);
+  const [expandedStoryId, setExpandedStoryId] = useState<string | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [syncRunning, setSyncRunning] = useState(false);
   const [filter, setFilter] = useState<"all" | "gaps" | "healthy">("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [newName, setNewName] = useState("");
   const [newUrl, setNewUrl] = useState("");
   const [newType, setNewType] = useState("rss");
-  const [manualTitle, setManualTitle] = useState("");
-  const [manualText, setManualText] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
-  const [manualLoading, setManualLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
 
@@ -42,7 +57,24 @@ export default function SourceMonitorPage() {
     fetch(`/api/sources?orgId=${encodeURIComponent(orgId)}`)
       .then((r) => r.json())
       .then((d) => setSources(d.sources ?? []));
+
+    fetch(`/api/news-tracker?orgId=${encodeURIComponent(orgId)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setTrackedStories(d.recentStories ?? []);
+        setLastSyncAt(d.scheduler?.lastRunAt ?? null);
+        setSyncRunning(Boolean(d.scheduler?.running));
+      });
   }, [orgId, refreshTick]);
+
+  // Auto-refresh UI every 15 minutes (or after 5s if initial background sync is running)
+  useEffect(() => {
+    const delay = syncRunning ? 5000 : 15 * 60 * 1000;
+    const timer = setTimeout(() => {
+      triggerRefresh();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [syncRunning, triggerRefresh, orgId]);
 
   const filtered = sources.filter((s) => {
     const isGap = s.consecutive_failures > 0 || s.status_mode === "unavailable" || s.enabled === 0;
@@ -95,62 +127,13 @@ export default function SourceMonitorPage() {
     }
   }
 
-  async function runManualIngest(e: React.FormEvent) {
-    e.preventDefault();
-    setManualLoading(true);
-    try {
-      const mode = manualUrl.trim() && !manualText.trim() ? "url" : "text";
-      const res = await fetch("/api/ingest/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          organizationId: orgId,
-          url: manualUrl.trim() || undefined,
-          title: manualTitle.trim() || undefined,
-          bodyText: manualText.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setStatusMsg(
-          `Ingested into story ${data.storyId}${data.llmEnriched ? " (OpenRouter semantic enrichment applied)" : ""}.`,
-        );
-        setManualTitle("");
-        setManualText("");
-        setManualUrl("");
-        triggerRefresh();
-      } else {
-        setStatusMsg(`Manual ingest failed: ${data.error ?? "Unknown error"}`);
-      }
-    } finally {
-      setManualLoading(false);
-    }
-  }
-
-  async function dispatchSchedule(scheduleId: string) {
-    setRunningId(scheduleId);
-    try {
-      const res = await fetch("/api/schedules/dispatch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scheduleId, organizationId: orgId }),
-      });
-      const data = await res.json();
-      setStatusMsg(`Schedule "${scheduleId}" executed via ${data.dispatchedVia}.`);
-      triggerRefresh();
-    } finally {
-      setRunningId(null);
-    }
-  }
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Source Monitor & Schedules</h1>
+          <h1 className="page-title">Source Monitor & Live News</h1>
           <p className="page-subtitle">
-            Transparent separation between active demo sources, configured feeds, and unavailable monitoring gaps.
+            Automated 15-minute news tracking across NDTV, ABP News, Economic Times, LiveMint, Google News, MS News, NYT, and BBC.
           </p>
         </div>
       </div>
@@ -158,29 +141,98 @@ export default function SourceMonitorPage() {
       {statusMsg && <div className="alert-banner alert-blue">{statusMsg}</div>}
 
       <section className="card">
-        <h2 className="section-title">Scheduled Intelligence Jobs (Asia/Kolkata)</h2>
-        <div className="grid-3">
-          {[
-            { id: "morning-briefing", label: "Morning Briefing", cron: "0 8 * * 1-5 (08:00 IST)" },
-            { id: "monitoring-cycle", label: "Monitoring Cycle", cron: "*/30 * * * * (30 min)" },
-            { id: "weekly-trend-review", label: "Weekly Trend Review", cron: "30 8 * * 1 (Mon 08:30 IST)" },
-          ].map((sch) => (
-            <div key={sch.id} className="card-subtle" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{sch.label}</div>
-                <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>{sch.cron}</div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={runningId === sch.id}
-                onClick={() => void dispatchSchedule(sch.id)}
-              >
-                <Play size={13} /> Run Now
-              </button>
-            </div>
-          ))}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div>
+            <h2 className="section-title" style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+              <Globe size={16} /> Automated Relevant News (Every 15 Minutes)
+            </h2>
+            <p style={{ fontSize: 12.5, color: "var(--ink-muted)", margin: 0 }}>
+              Click any story to open its full SignalBrief briefing.
+              {syncRunning
+                ? " Syncing feeds in background..."
+                : lastSyncAt
+                  ? ` Last checked: ${formatIst(lastSyncAt)}`
+                  : ""}
+            </p>
+          </div>
         </div>
+
+        {trackedStories.length > 0 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
+            {trackedStories.map((item) => {
+              const isExpanded = expandedStoryId === item.id;
+              const briefText =
+                item.canonical_summary &&
+                item.canonical_summary.trim().toLowerCase() !== item.title.trim().toLowerCase()
+                  ? item.canonical_summary
+                  : item.body_text?.slice(0, 500) || item.canonical_summary;
+
+              return (
+                <div
+                  key={item.id}
+                  className="card-subtle"
+                  style={{ padding: 12, cursor: "pointer" }}
+                  onClick={() => setExpandedStoryId(isExpanded ? null : item.id)}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, color: "var(--ink)" }}>{item.title}</div>
+                    <span className="badge badge-blue" style={{ whiteSpace: "nowrap" }}>
+                      {item.relevance_score}/100
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 4 }}>
+                    {item.source_name} • {formatIst(item.last_updated_at)}
+                  </div>
+
+                  {isExpanded && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        paddingTop: 10,
+                        borderTop: "1px solid var(--border)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 12 }}>News Briefing:</strong>
+                        <p style={{ fontSize: 13, margin: "4px 0 0", lineHeight: 1.55, color: "var(--ink)" }}>
+                          {briefText}
+                        </p>
+                      </div>
+                      {item.relevance_explanation && (
+                        <div>
+                          <strong style={{ fontSize: 12 }}>Why It Matters to Your Company:</strong>
+                          <p style={{ fontSize: 12.5, margin: "4px 0 0", color: "var(--ink-soft)" }}>
+                            {item.relevance_explanation}
+                          </p>
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: 12, alignItems: "center", fontSize: 12, marginTop: 4 }}>
+                        <Link href={`/stories/${item.id}`} className="btn btn-sm btn-primary">
+                          Open Full Briefing & Evidence
+                        </Link>
+                        {item.original_url && (
+                          <a href={item.original_url} target="_blank" rel="noreferrer">
+                            Read original article ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 12, marginBottom: 0 }}>
+            {syncRunning
+              ? "Scanning national and international news feeds for your company profile..."
+              : "No relevant live news stories matched yet. Automatic scan runs every 15 minutes."}
+          </p>
+        )}
       </section>
 
       <section className="card">
@@ -212,63 +264,6 @@ export default function SourceMonitorPage() {
             <Plus size={14} /> Add Source
           </button>
         </form>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10, alignItems: "center" }}>
-          <span style={{ fontSize: 12, color: "var(--ink-muted)", fontWeight: 600 }}>Optional live public feed presets:</span>
-          {[
-            { name: "CleanTechnica EV (Live RSS)", type: "rss", url: "https://cleantechnica.com/feed/" },
-            { name: "Electrek EV (Live RSS)", type: "rss", url: "https://electrek.co/feed/" },
-          ].map((preset) => (
-            <button
-              key={preset.url}
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setNewName(preset.name);
-                setNewType(preset.type);
-                setNewUrl(preset.url);
-              }}
-            >
-              Use {preset.name}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <h2 className="section-title">Instant Manual Ingest (URL or Raw Text + Live OpenRouter Enrichment)</h2>
-        <form onSubmit={runManualIngest} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="grid-2">
-            <input
-              className="input"
-              placeholder="Title (required for pasted text)"
-              value={manualTitle}
-              onChange={(e) => setManualTitle(e.target.value)}
-            />
-            <input
-              className="input"
-              type="url"
-              placeholder="Optional public URL (SSRF-guarded HTML / RSS / PDF)"
-              value={manualUrl}
-              onChange={(e) => setManualUrl(e.target.value)}
-            />
-          </div>
-          <textarea
-            className="textarea"
-            rows={3}
-            placeholder="Paste an arbitrary EV / battery / regulatory update to test real-time claim extraction, clustering, and OpenRouter relevance scoring..."
-            value={manualText}
-            onChange={(e) => setManualText(e.target.value)}
-          />
-          <div>
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={manualLoading || (!manualUrl.trim() && (!manualTitle.trim() || !manualText.trim()))}
-            >
-              <Play size={13} /> {manualLoading ? "Analyzing..." : "Ingest & Analyze Now"}
-            </button>
-          </div>
-        </form>
       </section>
 
       <section className="card">
@@ -289,9 +284,6 @@ export default function SourceMonitorPage() {
             <option value="rss">RSS</option>
             <option value="html">HTML</option>
             <option value="pdf">PDF</option>
-            <option value="social">Social</option>
-            <option value="slack_demo">Slack Demo</option>
-            <option value="telegram">Telegram</option>
           </select>
         </div>
 
@@ -300,7 +292,7 @@ export default function SourceMonitorPage() {
             <thead>
               <tr>
                 <th>Source</th>
-                <th>Type / Mode</th>
+                <th>Type</th>
                 <th>Last Success</th>
                 <th>Health / Latest Error</th>
                 <th>Actions</th>
@@ -314,8 +306,7 @@ export default function SourceMonitorPage() {
                     <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>{s.url}</div>
                   </td>
                   <td>
-                    <span className="badge badge-slate">{s.source_type}</span>{" "}
-                    <span className="badge badge-blue">{s.status_mode}</span>
+                    <span className="badge badge-slate">{s.source_type}</span>
                   </td>
                   <td style={{ fontSize: 12 }}>{s.last_success_at ? formatIst(s.last_success_at) : "Never"}</td>
                   <td>

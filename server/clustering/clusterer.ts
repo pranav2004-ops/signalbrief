@@ -22,6 +22,26 @@ export function tokenizeNormalized(text: string): string[] {
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 }
 
+const TITLE_ENTITY_IGNORE = new Set([
+  "the", "a", "an", "and", "or", "for", "of", "to", "in", "on", "at", "by", "with", "from",
+  "new", "top", "live", "news", "world", "india", "indian", "us", "uk", "how", "why", "what",
+  "launches", "launch", "says", "said", "amid", "after", "over", "under", "big", "deal",
+  "talks", "report", "reports", "update", "business", "market", "supply", "chain", "company",
+  "watch", "centre", "center", "excellence", "network", "across", "global", "national",
+]);
+
+function extractDynamicBrands(text: string): string[] {
+  const brands: string[] = [];
+  const matches = text.match(/\b[A-Z][A-Za-z0-9&.-]{1,24}\b/g) ?? [];
+  for (const m of matches) {
+    const clean = m.replace(/[.,:;!?]+$/, "").toLowerCase();
+    if (clean.length >= 3 && !TITLE_ENTITY_IGNORE.has(clean) && !STOP_WORDS.has(clean)) {
+      brands.push(clean);
+    }
+  }
+  return brands;
+}
+
 export function extractEntitiesAndTopics(text: string): {
   entities: string[];
   topics: string[];
@@ -33,6 +53,11 @@ export function extractEntitiesAndTopics(text: string): {
     if (lower.includes(ent)) {
       entities.push(ent.replace(/\s+/g, "-"));
     }
+  }
+  // Also extract capitalized brand/company names from the headline (first line)
+  const firstLine = text.split(/\r?\n/)[0] ?? "";
+  for (const b of extractDynamicBrands(firstLine)) {
+    entities.push(b);
   }
 
   const topics: string[] = [];
@@ -161,7 +186,12 @@ export function scoreArticleAgainstStory(
 
   const clampedScore = Math.min(1, Number(score.toFixed(3)));
   let decision: "merge" | "review" | "separate" = "separate";
-  if (clampedScore >= 0.48 || (sharedEntities.length > 0 && sharedTopics.length > 0 && titleSim >= 0.18)) {
+  if (
+    clampedScore >= 0.45 ||
+    titleSim >= 0.35 ||
+    (sharedEntities.length > 0 && sharedTopics.length > 0 && titleSim >= 0.18) ||
+    (sharedEntities.length >= 2 && titleSim >= 0.2)
+  ) {
     decision = "merge";
   } else if (clampedScore >= 0.32 && sharedEntities.length > 0) {
     decision = "review";
@@ -213,4 +243,69 @@ export function findBestStoryMatch(
     }
   }
   return best;
+}
+
+export function mergeDuplicateStoriesInDb(db: DatabaseSync, organizationId: string): number {
+  const stories = db
+    .prepare(
+      `SELECT * FROM stories
+       WHERE organization_id = ? AND is_demo_data = 0
+       ORDER BY relevance_score DESC, last_updated_at DESC`,
+    )
+    .all(organizationId) as unknown as StoryRecord[];
+
+  const deletedIds = new Set<string>();
+  let mergedCount = 0;
+
+  for (let i = 0; i < stories.length; i++) {
+    const primary = stories[i]!;
+    if (deletedIds.has(primary.id)) continue;
+
+    const primaryMeta = extractEntitiesAndTopics(`${primary.title}\n${primary.canonical_summary}`);
+    const primaryTitleTokens = tokenizeNormalized(primary.title);
+
+    for (let j = i + 1; j < stories.length; j++) {
+      const dup = stories[j]!;
+      if (deletedIds.has(dup.id)) continue;
+
+      const dupMeta = extractEntitiesAndTopics(`${dup.title}\n${dup.canonical_summary}`);
+      const dupTitleTokens = tokenizeNormalized(dup.title);
+      const sharedEntities = primaryMeta.entities.filter((e) => dupMeta.entities.includes(e));
+      const titleSim = jaccardSimilarity(primaryTitleTokens, dupTitleTokens);
+
+      const shouldMerge =
+        titleSim >= 0.35 ||
+        (sharedEntities.length >= 1 && titleSim >= 0.2) ||
+        (sharedEntities.length >= 2 && jaccardSimilarity(primaryMeta.topics, dupMeta.topics) >= 0.5);
+
+      if (!shouldMerge) continue;
+
+      // Move articles, claims, events, regulatory items from dup -> primary
+      const dupArticles = db
+        .prepare("SELECT * FROM story_articles WHERE story_id = ?")
+        .all(dup.id) as unknown as Array<{ article_id: string; similarity_score: number; rationale: string; created_at: string }>;
+
+      for (const da of dupArticles) {
+        const exists = db
+          .prepare("SELECT 1 FROM story_articles WHERE story_id = ? AND article_id = ?")
+          .get(primary.id, da.article_id);
+        if (!exists) {
+          db.prepare(
+            `INSERT INTO story_articles (story_id, article_id, relationship_type, similarity_score, rationale, created_at)
+             VALUES (?, ?, 'corroboration', ?, ?, ?)`,
+          ).run(primary.id, da.article_id, da.similarity_score, "Merged same-brand / same-story coverage.", da.created_at);
+        }
+      }
+
+      db.prepare("UPDATE claims SET story_id = ? WHERE story_id = ?").run(primary.id, dup.id);
+      db.prepare("UPDATE story_events SET story_id = ? WHERE story_id = ?").run(primary.id, dup.id);
+      db.prepare("UPDATE regulatory_items SET story_id = ? WHERE story_id = ?").run(primary.id, dup.id);
+      db.prepare("DELETE FROM stories WHERE id = ?").run(dup.id);
+
+      deletedIds.add(dup.id);
+      mergedCount++;
+    }
+  }
+
+  return mergedCount;
 }

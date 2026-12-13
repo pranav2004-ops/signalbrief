@@ -39,7 +39,7 @@ function inferCategory(text: string): string {
   if (/(ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|notification no|regulation|cdsco|fssai)/i.test(lower)) {
     return "regulation";
   }
-  if (/(vp-2611-c|thermal|runaway|recall)/i.test(lower)) return "safety";
+  if (/(vp-2611-c|thermal runaway|thermal defect|battery recall|product recall|safety recall)/i.test(lower)) return "safety";
   if (/(voltara|lithium|लिथियम|lfp|cathode|price|pricing)/i.test(lower)) return "procurement";
   return "market";
 }

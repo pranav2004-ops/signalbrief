@@ -126,16 +126,26 @@ export function calculateBusinessRelevance(params: {
       rNovelty = 0.85;
       reasons.push("Directly impacts AIS-156 / IS 17855 certification for L1/L2 2W and L5 3W packs < 15 kWh, with active 30-day consultation deadline.");
       implications.push("Engineering and compliance must review Clause 14.3 (1.5 mm spacing, 1 Hz BMS telemetry) on Page 22 before comment deadline.");
-    } else if (category === "safety" || lower.includes("vp-2611-c") || /(thermal event|thermal defect|thermal runaway|cell recall)/i.test(lower)) {
+    } else if (lower.includes("vp-2611-c") || /(thermal defect|thermal runaway|battery recall|safety recall)/i.test(lower)) {
       rBusiness = 0.9;
       rFinancial = 0.75;
       rUrgency = 0.95;
       rStrategic = 0.75;
       rSafety = 0.98;
       rNovelty = 0.9;
-      reasons.push("Potential thermal safety defect on cell batch VP-2611-C carries severe pack warranty and safety exposure despite low initial evidence.");
-      implications.push("Requires immediate batch traceability check across Bengaluru & Pune packs regardless of weak evidence.");
-      unknowns.push("Root cause (tab weld vs cell lot defect) is not yet confirmed.");
+      reasons.push(
+        lower.includes("vp-2611-c")
+          ? "Potential thermal safety defect on cell batch VP-2611-C carries severe pack warranty and safety exposure despite low initial evidence."
+          : "Reported thermal safety or recall event carries potential pack warranty and compliance exposure.",
+      );
+      implications.push(
+        lower.includes("vp-2611-c")
+          ? "Requires immediate batch traceability check across Bengaluru & Pune packs regardless of weak evidence."
+          : "Verify whether any active supplier lots or pack assemblies are affected.",
+      );
+      if (lower.includes("vp-2611-c")) {
+        unknowns.push("Root cause (tab weld vs cell lot defect) is not yet confirmed.");
+      }
     } else if (lower.includes("voltara")) {
       if (below1MwhOnly && orgHasLargeOrdersOnly && !orgHasSmallOrders) {
         rBusiness = 0.25;

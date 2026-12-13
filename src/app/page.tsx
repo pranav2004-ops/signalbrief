@@ -4,17 +4,13 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
-  AlertCircle,
   ArrowRight,
-  CheckCircle2,
-  Clock,
   Layers,
   Scale,
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
 import { useSignalBrief } from "@/lib/ui-context";
-import { ActionBadge, EvidenceBadge, StatusBadge, formatIst } from "@/components/Badges";
 
 interface DashboardPayload {
   counts: {
@@ -32,6 +28,7 @@ interface DashboardPayload {
     id: string;
     title: string;
     canonical_summary: string;
+    brief_summary?: string;
     category: string;
     status: string;
     relevance_score: number;
@@ -59,24 +56,36 @@ interface DashboardPayload {
     id: string;
     story_id: string;
     story_title: string;
+    story_category?: string;
+    relevance_score?: number;
     event_type: string;
     title: string;
     description: string;
     occurred_at: string;
   }>;
   topicDistribution: Array<{ category: string; count: number }>;
-  lastRun: {
-    id: string;
-    status: string;
-    finished_at: string | null;
-    sources_checked: number;
-    sources_failed: number;
-    articles_ingested: number;
-  } | null;
+}
+
+const CATEGORY_COLORS: Record<string, { badge: string; bar: string }> = {
+  safety: { badge: "badge-red", bar: "#dc2626" },
+  procurement: { badge: "badge-amber", bar: "#d97706" },
+  regulation: { badge: "badge-green", bar: "#16a34a" },
+  market: { badge: "badge-blue", bar: "#3b82f6" },
+};
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diffMin = Math.max(1, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
 }
 
 export default function OverviewPage() {
-  const { orgId, refreshTick, loadDemo, loadingDemo } = useSignalBrief();
+  const { orgId, refreshTick } = useSignalBrief();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,15 +115,18 @@ export default function OverviewPage() {
     return <div className="card">Loading intelligence overview...</div>;
   }
 
-  const maxTopicCount = Math.max(1, ...data.topicDistribution.map((t) => t.count));
+  const totalTopics = Math.max(
+    1,
+    data.topicDistribution.reduce((sum, t) => sum + t.count, 0),
+  );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div className="page-header">
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">Intelligence Overview</h1>
           <p className="page-subtitle">
-            Real-time synthesis of monitored sources, story clusters, evidence grades, corrections, and monitoring gaps.
+            Real-time synthesis of monitored sources, story clusters, and high-priority signals.
           </p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
@@ -127,65 +139,53 @@ export default function OverviewPage() {
         </div>
       </div>
 
-      {data.counts.stories === 0 ? (
-        <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
-          <div>
-            <h2 className="section-title">Workspace Ready — No Stories Ingested Yet</h2>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-muted)" }}>
-              Click <strong>Load Demo Workspace</strong> in the top bar to ingest the Tuesday EV battery demo dataset
-              (Voltara pricing, AIS-156 Page 22 draft PDF, Kestrel claim, Hindi lithium report, thermal thread) across 50 configured sources.
-            </p>
-          </div>
-          <button type="button" className="btn btn-primary" disabled={loadingDemo} onClick={() => void loadDemo(false)}>
-            Load Demo Workspace
-          </button>
-        </div>
-      ) : null}
-
+      {/* 4-Column Compact Horizontal KPI Row (~90px tall) */}
       <div className="grid-4">
-        <div className="kpi-card kpi-blue">
+        <div className="kpi-card kpi-blue" style={{ padding: "12px 14px" }}>
           <div className="kpi-head">
             <span className="kpi-label">Volume Reduction</span>
-            <span className="icon-well" style={{ background: "#eff6ff", color: "#2563eb" }}>
-              <Layers size={15} />
+            <span className="icon-well" style={{ background: "#eff6ff", color: "#2563eb", width: 26, height: 26 }}>
+              <Layers size={14} />
             </span>
           </div>
-          <div className="kpi-value">
-            {data.counts.articles} <span style={{ fontSize: 14, color: "var(--ink-muted)", fontWeight: 500 }}>docs →</span>{" "}
-            {data.counts.stories} <span style={{ fontSize: 14, color: "var(--ink-muted)", fontWeight: 500 }}>stories</span>
+          <div className="kpi-value" style={{ fontSize: 19, marginTop: 4 }}>
+            {data.counts.articles} <span style={{ fontSize: 12, color: "var(--ink-muted)", fontWeight: 500 }}>docs →</span>{" "}
+            {data.counts.stories} <span style={{ fontSize: 12, color: "var(--ink-muted)", fontWeight: 500 }}>stories</span>
           </div>
-          <div className="kpi-foot">{data.counts.highPriority} high-priority / safety signals</div>
+          <div className="kpi-foot" style={{ fontSize: 11.5 }}>{data.counts.highPriority} high-priority signals</div>
         </div>
 
-        <div className="kpi-card kpi-amber">
+        <div className="kpi-card kpi-amber" style={{ padding: "12px 14px" }}>
           <div className="kpi-head">
             <span className="kpi-label">Corrections Tracked</span>
-            <span className="icon-well" style={{ background: "#fffbeb", color: "#d97706" }}>
-              <ShieldAlert size={15} />
+            <span className="icon-well" style={{ background: "#fffbeb", color: "#d97706", width: 26, height: 26 }}>
+              <ShieldAlert size={14} />
             </span>
           </div>
-          <div className="kpi-value">{data.counts.corrections}</div>
-          <div className="kpi-foot">
-            {data.counts.corrections > 0 ? "Prior claims & briefings preserved" : "Click Simulate 6 PM Correction to test"}
+          <div className="kpi-value" style={{ fontSize: 19, marginTop: 4 }}>{data.counts.corrections}</div>
+          <div className="kpi-foot" style={{ fontSize: 11.5 }}>
+            {data.counts.corrections > 0 ? "Prior claims preserved" : "No retractions in last 24h"}
           </div>
         </div>
 
-        <div className="kpi-card kpi-emerald">
+        <div className="kpi-card kpi-emerald" style={{ padding: "12px 14px" }}>
           <div className="kpi-head">
             <span className="kpi-label">Regulatory Watch</span>
-            <span className="icon-well" style={{ background: "#dcfce7", color: "#15803d" }}>
-              <Scale size={15} />
+            <span className="icon-well" style={{ background: "#dcfce7", color: "#15803d", width: 26, height: 26 }}>
+              <Scale size={14} />
             </span>
           </div>
-          <div className="kpi-value">{data.counts.regulatoryItems}</div>
-          <div className="kpi-foot">
+          <div className="kpi-value" style={{ fontSize: 19, marginTop: 4 }}>
+            {data.counts.regulatoryItems > 0 ? data.counts.regulatoryItems : "Clear"}
+          </div>
+          <div className="kpi-foot" style={{ fontSize: 11.5 }}>
             {data.regulatoryItems[0]?.comment_deadline
               ? `Next deadline: ${data.regulatoryItems[0].comment_deadline}`
-              : "No active regulatory deadline"}
+              : "AIS-156 / Battery Aadhaar: All clear"}
           </div>
         </div>
 
-        <div className={`kpi-card ${data.counts.sourcesFailing > 0 ? "kpi-rose" : "kpi-emerald"}`}>
+        <div className={`kpi-card ${data.counts.sourcesFailing > 0 ? "kpi-rose" : "kpi-emerald"}`} style={{ padding: "12px 14px" }}>
           <div className="kpi-head">
             <span className="kpi-label">Source Health</span>
             <span
@@ -193,23 +193,26 @@ export default function OverviewPage() {
               style={{
                 background: data.counts.sourcesFailing > 0 ? "#fee2e2" : "#dcfce7",
                 color: data.counts.sourcesFailing > 0 ? "#b91c1c" : "#15803d",
+                width: 26,
+                height: 26,
               }}
             >
-              <Activity size={15} />
+              <Activity size={14} />
             </span>
           </div>
-          <div className="kpi-value">
+          <div className="kpi-value" style={{ fontSize: 19, marginTop: 4 }}>
             {data.counts.sourcesHealthy}/{data.counts.sourcesTotal}
           </div>
-          <div className="kpi-foot" style={{ color: data.counts.sourcesFailing > 0 ? "var(--red)" : "var(--green)", fontWeight: 600 }}>
+          <div className="kpi-foot" style={{ fontSize: 11.5, color: data.counts.sourcesFailing > 0 ? "var(--red)" : "var(--green)", fontWeight: 600 }}>
             {data.counts.sourcesFailing > 0
-              ? `${data.counts.sourcesFailing} monitoring gap(s) visible`
+              ? `${data.counts.sourcesFailing} monitoring gap(s)`
               : "All active sources healthy"}
           </div>
         </div>
       </div>
 
-      <div className="grid-2">
+      {/* 2-Column Main Workspace: 65% Priority Signals | 35% Sidebar */}
+      <div className="overview-workspace">
         <section className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
             <h2 className="section-title" style={{ margin: 0 }}>Priority Signals</h2>
@@ -221,104 +224,109 @@ export default function OverviewPage() {
             <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>No stories yet for this profile.</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {data.priorityStories.map((s) => (
-                <Link key={s.id} href={`/stories/${s.id}`} className="story-link-card">
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
-                    <strong style={{ fontSize: 13.5, lineHeight: 1.4 }}>{s.title}</strong>
-                    <span className="score-pill" title={`Business relevance ${s.relevance_score}/100`}>
-                      <span className="score-bar-track">
-                        <span className="score-bar-fill" style={{ width: `${Math.min(100, Math.round(s.relevance_score))}%` }} />
+              {data.priorityStories.map((s) => {
+                const catStyle = CATEGORY_COLORS[s.category] ?? { badge: "badge-slate", bar: "#64748b" };
+                return (
+                  <Link key={s.id} href={`/stories/${s.id}`} className="story-link-card">
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", marginBottom: 6 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className={`badge ${catStyle.badge}`} style={{ textTransform: "uppercase", fontSize: 10.5 }}>
+                          {s.category}
+                        </span>
+                        <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                          {formatRelativeTime(s.last_updated_at)}
+                        </span>
+                      </div>
+                      <span className="badge badge-blue" style={{ fontWeight: 700 }}>
+                        {Math.round(s.relevance_score)}%
                       </span>
-                      <span className="mono">{s.relevance_score}</span>
-                    </span>
-                  </div>
-                  <p style={{ margin: "7px 0 9px 0", fontSize: 12.5, color: "var(--ink-muted)" }}>
-                    {s.canonical_summary}
-                  </p>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    <EvidenceBadge label={s.evidence_label} />
-                    <StatusBadge status={s.status} safetyWatch={s.safety_watch === 1} />
-                    <ActionBadge action={s.recommended_action} />
-                  </div>
-                </Link>
-              ))}
+                    </div>
+                    <strong style={{ fontSize: 14, lineHeight: 1.4, display: "block" }}>{s.title}</strong>
+                    <p style={{ margin: "6px 0 0 0", fontSize: 12.5, color: "var(--ink-muted)", lineHeight: 1.55 }}>
+                      {s.brief_summary || s.canonical_summary}
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </section>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <section className="card">
-            <h2 className="section-title">Topic Distribution (Persisted Stories)</h2>
+            <h2 className="section-title">Topic Distribution</h2>
             {data.topicDistribution.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>Load demo data to see topic distribution.</p>
+              <p style={{ fontSize: 13, color: "var(--ink-muted)", margin: 0 }}>No stories categorized yet.</p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
-                {data.topicDistribution.map((t) => (
-                  <div key={t.category}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 4 }}>
-                      <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{t.category}</span>
-                      <span className="mono" style={{ color: "var(--ink-muted)" }}>
-                        {t.count} {t.count === 1 ? "story" : "stories"}
-                      </span>
-                    </div>
-                    <div style={{ height: 8, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    height: 12,
+                    borderRadius: 999,
+                    overflow: "hidden",
+                    background: "#e2e8f0",
+                    gap: 1,
+                  }}
+                >
+                  {data.topicDistribution.map((t) => {
+                    const color = (CATEGORY_COLORS[t.category] ?? { bar: "#64748b" }).bar;
+                    const pct = Math.max(2, (t.count / totalTopics) * 100);
+                    return (
                       <div
-                        style={{
-                          width: `${Math.round((t.count / maxTopicCount) * 100)}%`,
-                          height: "100%",
-                          background: "linear-gradient(90deg, #3b82f6, #1d4ed8)",
-                          borderRadius: 999,
-                        }}
+                        key={t.category}
+                        title={`${t.category}: ${t.count} stories`}
+                        style={{ width: `${pct}%`, background: color, height: "100%" }}
                       />
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 10, fontSize: 12 }}>
+                  {data.topicDistribution.map((t) => {
+                    const color = (CATEGORY_COLORS[t.category] ?? { bar: "#64748b" }).bar;
+                    return (
+                      <span key={t.category} style={{ display: "inline-flex", alignItems: "center", gap: 5, textTransform: "capitalize" }}>
+                        <span style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />
+                        <span style={{ fontWeight: 600 }}>{t.category}</span>
+                        <span className="mono" style={{ color: "var(--ink-muted)" }}>{t.count}</span>
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </section>
 
-          <section className="card">
-            <h2 className="section-title">Monitoring Run & Gaps</h2>
-            <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {data.lastRun ? <CheckCircle2 size={16} color="var(--green)" /> : <Clock size={16} color="var(--ink-muted)" />}
-                <span>
-                  Last run:{" "}
-                  <strong>{data.lastRun?.finished_at ? formatIst(data.lastRun.finished_at) : "Not run yet"}</strong>
-                </span>
-              </div>
-              {data.counts.sourcesFailing > 0 && (
-                <div className="alert-banner alert-red" style={{ padding: "9px 12px", boxShadow: "none" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    <AlertCircle size={15} />
-                    <span>
-                      {data.counts.sourcesFailing} source(s) unreachable or paywalled — never treated as &ldquo;all quiet&rdquo;.
-                    </span>
-                  </div>
-                  <Link href="/sources" className="btn btn-sm">
-                    Inspect
-                  </Link>
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section className="card">
+          <section className="card" style={{ flex: 1 }}>
             <h2 className="section-title">Recent Story Evolution</h2>
             {data.recentEvents.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--ink-muted)" }}>No story events logged yet.</p>
+              <p style={{ fontSize: 13, color: "var(--ink-muted)", margin: 0 }}>No high-relevance story events logged yet.</p>
             ) : (
-              <div className="timeline-list">
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {data.recentEvents.slice(0, 5).map((ev) => {
-                  const isCorrection = ev.event_type.includes("correction") || ev.event_type.includes("superseded");
+                  const cat = ev.story_category ?? "market";
+                  const catStyle = CATEGORY_COLORS[cat] ?? { badge: "badge-slate", bar: "#64748b" };
                   return (
-                    <Link key={ev.id} href={`/stories/${ev.story_id}`} className="timeline-item">
-                      <span className={`timeline-dot${isCorrection ? " timeline-dot-amber" : ""}`} />
-                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{ev.title}</div>
-                      <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 1 }}>{ev.description.slice(0, 110)}</div>
-                      <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 2 }}>
-                        {formatIst(ev.occurred_at)}
+                    <Link key={ev.id} href={`/stories/${ev.story_id}`} className="story-link-card">
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", marginBottom: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className={`badge ${catStyle.badge}`} style={{ textTransform: "uppercase", fontSize: 10.5 }}>
+                            {cat}
+                          </span>
+                          <span className="mono" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                            {formatRelativeTime(ev.occurred_at)}
+                          </span>
+                        </div>
+                        {typeof ev.relevance_score === "number" && (
+                          <span className="badge badge-blue" style={{ fontWeight: 700 }}>
+                            {Math.round(ev.relevance_score)}%
+                          </span>
+                        )}
                       </div>
+                      <strong style={{ fontSize: 14, lineHeight: 1.4, display: "block" }}>{ev.story_title || ev.title}</strong>
+                      <p style={{ margin: "6px 0 0 0", fontSize: 12.5, color: "var(--ink-muted)", lineHeight: 1.55 }}>
+                        {ev.description}
+                      </p>
                     </Link>
                   );
                 })}

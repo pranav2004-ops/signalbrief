@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, GitCommit } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink } from "lucide-react";
 import { useSignalBrief } from "@/lib/ui-context";
-import { ClaimStatusBadge, EvidenceBadge, StatusBadge, formatIst } from "@/components/Badges";
+import { EvidenceBadge, formatIst } from "@/components/Badges";
 
 interface StoryDetailPayload {
   story: {
@@ -57,43 +57,34 @@ interface StoryDetailPayload {
     upstream_origin: string | null;
     independence_confidence: string;
   }>;
-  corrections: Array<{
-    id: string;
-    correction_type: string;
-    change_summary: string;
-    old_value_json: string;
-    new_value_json: string;
-    detected_at: string;
-  }>;
-  events: Array<{
-    id: string;
-    event_type: string;
-    title: string;
-    description: string;
-    occurred_at: string;
-  }>;
-  regulatoryItems: Array<{
-    id: string;
-    article_id: string;
-    document_status: string;
-    comment_deadline: string | null;
-  }>;
   headlineMismatches: Array<{ articleId: string; title: string; reason: string }>;
+  briefExplanation?: string;
   relevanceBreakdown: Record<string, number>;
   missingEvidence: string[];
   independenceGroupCount: number;
-  independenceGroups: string[];
 }
 
 const FEEDBACK_OPTIONS = [
   { type: "important", label: "Important" },
-  { type: "more_like_this", label: "More like this" },
-  { type: "less_like_this", label: "Less like this" },
-  { type: "already_known", label: "Already known" },
-  { type: "watch", label: "Watch this" },
+  { type: "watch", label: "Watch" },
+  { type: "already_known", label: "Already Known" },
   { type: "dismiss", label: "Dismiss" },
-  { type: "irrelevant", label: "Irrelevant" },
 ];
+
+function stripBoilerplate(text: string): string {
+  return text
+    .replace(/\s*\(Illustrative Fictional Company\)/gi, "")
+    .replace(/^[^"]+reports\s+"[^"]+"\.\s*/i, "")
+    .replace(/Matched\s+[\s\S]*?signals\s*\([^)]*\)\s*within\s*[\s\S]*?\)\)\.?/gi, "")
+    .replace(/This development is currently reported by[^.]*\./gi, "")
+    .replace(/This story consolidates[^.]*\./gi, "")
+    .replace(/Within [^,]+, this falls under[^.]*\./gi, "")
+    .replace(/Current evidence confidence is assessed[^.]*\./gi, "")
+    .replace(/Depending on how this evolves,[^.]*\./gi, "")
+    .replace(/The recommended operational posture[^.]*\./gi, "")
+    .replace(/\s*Review impact on procurement, compliance, and competitive positioning\.?$/i, "")
+    .trim();
+}
 
 export default function StoryDetailPage() {
   const params = useParams<{ id: string }>();
@@ -117,7 +108,7 @@ export default function StoryDetailPage() {
     });
     const data = await res.json();
     setFeedbackMsg(
-      `${data.changesApplied?.join(" ") ?? "Feedback recorded."} New relevance score: ${data.newRelevanceScore}/100.`,
+      `${data.changesApplied?.join(" ") ?? "Feedback recorded."} Updated score: ${Math.round(data.newRelevanceScore ?? detail.story.relevance_score)}%.`,
     );
     triggerRefresh();
   }
@@ -125,40 +116,76 @@ export default function StoryDetailPage() {
   if (!detail) {
     return (
       <div className="card">
-        <Link href="/stories" className="btn btn-sm"><ArrowLeft size={14} /> Back to Stories</Link>
-        <p style={{ marginTop: 12 }}>Loading story details...</p>
+        <Link href="/stories" className="btn btn-sm">
+          <ArrowLeft size={14} /> Back to Story Intelligence
+        </Link>
+        <p style={{ marginTop: 12 }}>Loading story briefing...</p>
       </div>
     );
   }
 
+  const { story, articles, claims, evidence, missingEvidence, relevanceBreakdown } = detail;
+  const pubDate = articles[0]?.published_at ?? story.last_updated_at;
+
+  const cleanRel = stripBoilerplate(story.relevance_explanation ?? "");
+  const shortWhyMatters =
+    cleanRel ||
+    `Relevant to ${story.category} operations, supply-chain planning, and competitive positioning.`;
+
+  const titleLower = story.title.trim().toLowerCase();
+  const rawCanon = stripBoilerplate(story.canonical_summary ?? "");
+  const whatHappenedText =
+    rawCanon && rawCanon.toLowerCase() !== titleLower
+      ? rawCanon
+      : stripBoilerplate(articles[0]?.body_text ?? "").slice(0, 480) || story.title;
+
+  const keyFacts = claims
+    .filter((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted")
+    .map((c) => c.claim_text.trim())
+    .filter((t) => t.length > 0 && t.toLowerCase() !== titleLower)
+    .slice(0, 4);
+
+  const relevancePct = Math.max(0, Math.min(100, Math.round(story.relevance_score)));
+  const confidencePct =
+    story.evidence_label === "High"
+      ? 90
+      : story.evidence_label === "Moderate"
+        ? 65
+        : story.evidence_label === "Low"
+          ? 35
+          : 20;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div>
-        <Link href="/stories" className="btn btn-sm" style={{ marginBottom: 10 }}>
-          <ArrowLeft size={14} /> Back to Story Intelligence
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 1120 }}>
+      {/* Top Executive Header (shown once, never repeated below) */}
+      <header className="card" style={{ padding: "20px 24px" }}>
+        <Link href="/stories" className="btn btn-sm" style={{ marginBottom: 12 }}>
+          <ArrowLeft size={14} /> Story Intelligence
         </Link>
-        <div className="page-header">
-          <div>
-            <h1 className="page-title">{detail.story.title}</h1>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-              <EvidenceBadge label={detail.story.evidence_label} />
-              <StatusBadge status={detail.story.status} safetyWatch={detail.story.safety_watch === 1} />
-              <span className="badge badge-blue">Relevance: {detail.story.relevance_score}/100</span>
-              <span className="badge badge-slate">
-                {detail.articles.length} article(s) · {detail.independenceGroupCount} independent lineage(s)
-              </span>
-              <span className="badge badge-slate">Action: {detail.story.recommended_action}</span>
-            </div>
-          </div>
+
+        <h1 className="page-title" style={{ fontSize: 22, lineHeight: 1.32, marginBottom: 10 }}>
+          {story.title}
+        </h1>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
+          <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+            {formatIst(pubDate)}
+          </span>
+          <EvidenceBadge label={story.evidence_label} />
+          <span className="badge badge-blue">{relevancePct}% Relevance</span>
         </div>
-      </div>
+
+        <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.6, color: "var(--ink-soft)", maxWidth: "78ch" }}>
+          {shortWhyMatters}
+        </p>
+      </header>
 
       {detail.headlineMismatches.map((m) => (
         <div key={m.articleId} className="alert-banner alert-amber">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <AlertTriangle size={16} />
             <span>
-              <strong>Headline / Body Mismatch Flagged:</strong> {m.reason} (Article: &ldquo;{m.title}&rdquo;)
+              <strong>Headline / Body Mismatch:</strong> {m.reason}
             </span>
           </div>
         </div>
@@ -173,160 +200,182 @@ export default function StoryDetailPage() {
         </div>
       )}
 
-      <div className="grid-2">
-        <section className="card">
-          <h2 className="section-title">Evidence Assessment & Source Independence</h2>
-          <p style={{ fontSize: 13.5, marginTop: 0 }}>{detail.story.evidence_explanation}</p>
-          <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginBottom: 10 }}>
-            Independent Source Lineages: <strong>{detail.independenceGroupCount}</strong> (
-            <span className="mono">{detail.independenceGroups.join(", ")}</span>)
-          </div>
-          {detail.missingEvidence.length > 0 && (
-            <div className="card-subtle">
-              <strong style={{ fontSize: 12.5 }}>Missing Evidence / Gaps:</strong>
-              <ul style={{ margin: "6px 0 0 18px", fontSize: 12.5, color: "var(--ink-muted)" }}>
-                {detail.missingEvidence.map((me, i) => (
-                  <li key={i}>{me}</li>
+      {/* Two-Column Executive Layout */}
+      <div className="overview-workspace">
+        {/* Left Column: 3 Clear Sections */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {/* 1. What happened? */}
+          <section className="card" style={{ padding: "20px 24px" }}>
+            <h2 style={{ margin: "0 0 10px 0", fontSize: 18, fontWeight: 700, color: "var(--ink)" }}>
+              1. What happened?
+            </h2>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: "var(--ink-soft)" }}>
+              {whatHappenedText}
+            </p>
+            {keyFacts.length > 0 && (
+              <ul style={{ margin: "12px 0 0 18px", padding: 0, fontSize: 13.5, lineHeight: 1.6, color: "var(--ink-soft)" }}>
+                {keyFacts.map((fact, idx) => (
+                  <li key={idx} style={{ marginBottom: 4 }}>
+                    {fact}
+                  </li>
                 ))}
               </ul>
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <h2 className="section-title">Business Relevance Breakdown ({detail.story.relevance_score}/100)</h2>
-          <p style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 0 }}>{detail.story.relevance_explanation}</p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {Object.entries(detail.relevanceBreakdown).map(([k, v]) => (
-              <div key={k}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                  <span style={{ textTransform: "capitalize" }}>{k.replace(/_/g, " ")}</span>
-                  <span className="mono">{v}</span>
-                </div>
-                <div style={{ height: 6, background: "var(--surface-subtle)", borderRadius: 999 }}>
-                  <div style={{ width: `${Math.min(100, v * 4)}%`, height: "100%", background: "var(--accent)", borderRadius: 999 }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <section className="card">
-        <h2 className="section-title">Claims & Exact Source Evidence (Current & Superseded)</h2>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>Claim</th>
-                <th>Applicability</th>
-                <th>Supporting / Qualifying Excerpt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.claims.map((c) => {
-                const evs = detail.evidence.filter((e) => e.claim_id === c.id);
-                return (
-                  <tr key={c.id} style={{ opacity: c.claim_status === "superseded" ? 0.72 : 1 }}>
-                    <td>
-                      <ClaimStatusBadge status={c.claim_status} />
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{c.claim_text}</div>
-                      {c.supersedes_claim_id && (
-                        <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>
-                          Supersedes: {c.supersedes_claim_id}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>{c.applicability_text ?? "—"}</td>
-                    <td>
-                      {evs.map((e) => (
-                        <div key={e.id} style={{ marginBottom: 6, fontSize: 12.5 }}>
-                          <div>&ldquo;{e.quoted_text}&rdquo;</div>
-                          <div style={{ color: "var(--ink-muted)", fontSize: 11.5 }}>
-                            Source: <strong>{e.source_name}</strong> · Lineage:{" "}
-                            <span className="mono">{e.source_independence_group}</span>
-                            {e.page_number ? (
-                              <>
-                                {" "}
-                                ·{" "}
-                                <Link href="/regulations" style={{ color: "var(--accent)", fontWeight: 600 }}>
-                                  Page {e.page_number} ({e.section_heading ?? "Jump"})
-                                </Link>
-                              </>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <div className="grid-2">
-        <section className="card">
-          <h2 className="section-title">Story Evolution Timeline</h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {detail.events.map((ev) => (
-              <div key={ev.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                <GitCommit size={16} color="var(--accent)" style={{ marginTop: 3, flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>{ev.title}</div>
-                  <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>{ev.description}</div>
-                  <div className="mono" style={{ fontSize: 11, color: "var(--ink-muted)" }}>{formatIst(ev.occurred_at)}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="card">
-          <h2 className="section-title">Attached Source Articles ({detail.articles.length})</h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {detail.articles.map((a) => (
-              <div key={a.id} className="card-subtle">
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>{a.title}</strong>
-                  <span className="badge badge-slate">{a.relationship_type}</span>
-                </div>
-                <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
-                  {a.source_name} ({a.authority_tier}) · {a.published_at ? formatIst(a.published_at) : "Date unknown"}
-                </div>
-                {a.translated_summary && (
-                  <div style={{ fontSize: 12.5, marginTop: 6 }}>
-                    <strong>English Summary:</strong> {a.translated_summary}
-                  </div>
-                )}
-              </div>
-            ))}
-            {detail.regulatoryItems.length > 0 && (
-              <Link href="/regulations" className="btn btn-primary btn-sm">
-                <FileText size={14} /> Open Regulatory Clause & Page Viewer
-              </Link>
             )}
-          </div>
-        </section>
-      </div>
+          </section>
 
-      <section className="card">
-        <h2 className="section-title">Analyst Feedback &amp; Preference Learning</h2>
-        <p style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 0 }}>
-          Feedback updates topic priorities and preference weights transparently and persists to SQLite.
-        </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {FEEDBACK_OPTIONS.map((opt) => (
-            <button key={opt.type} type="button" className="btn btn-sm" onClick={() => void sendFeedback(opt.type)}>
-              {opt.label}
-            </button>
-          ))}
+          {/* 2. Why does it matter? */}
+          <section className="card" style={{ padding: "20px 24px" }}>
+            <h2 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--ink)" }}>
+              2. Why does it matter?
+            </h2>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13.5, lineHeight: 1.6 }}>
+              <div>
+                <strong>Business Impact:</strong>{" "}
+                <span style={{ color: "var(--ink-soft)" }}>{shortWhyMatters}</span>
+              </div>
+              <div>
+                <strong>Risks &amp; Opportunities:</strong>{" "}
+                <span style={{ color: "var(--ink-soft)" }}>
+                  {missingEvidence.length > 0
+                    ? `Watch for verification gaps (${missingEvidence[0]}). Early awareness enables proactive supplier and compliance positioning.`
+                    : `Track follow-up announcements for concrete pricing, capacity, or regulatory timelines.`}
+                </span>
+              </div>
+              <div>
+                <strong>Recommended Action:</strong>{" "}
+                <span style={{ color: "var(--ink)", textTransform: "capitalize" }}>{story.recommended_action}</span>
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Evidence and Sources */}
+          <section className="card" style={{ padding: "20px 24px" }}>
+            <h2 style={{ margin: "0 0 12px 0", fontSize: 18, fontWeight: 700, color: "var(--ink)" }}>
+              3. Evidence and Sources
+            </h2>
+            <p style={{ margin: "0 0 12px 0", fontSize: 13.5, color: "var(--ink-soft)" }}>
+              {story.evidence_explanation} ({detail.independenceGroupCount} independent source lineage
+              {detail.independenceGroupCount === 1 ? "" : "s"}).
+            </p>
+
+            {evidence.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+                {evidence.slice(0, 4).map((ev) => (
+                  <div key={ev.id} className="card-subtle" style={{ padding: "10px 12px", fontSize: 13 }}>
+                    <div>&ldquo;{ev.quoted_text}&rdquo;</div>
+                    <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 4 }}>
+                      {ev.source_name}
+                      {ev.page_number ? ` · Page ${ev.page_number}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {articles.map((art) => (
+                <a
+                  key={art.id}
+                  href={art.canonical_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="card-subtle"
+                  style={{
+                    padding: "10px 12px",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 10,
+                    textDecoration: "none",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: "var(--ink)" }}>{art.title}</div>
+                    <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 2 }}>
+                      {art.source_name} · {art.published_at ? formatIst(art.published_at) : "Recent"}
+                    </div>
+                  </div>
+                  <ExternalLink size={14} color="var(--accent)" style={{ flexShrink: 0 }} />
+                </a>
+              ))}
+            </div>
+          </section>
         </div>
-      </section>
+
+        {/* Right Column: Visual Scores, Metrics & Actions */}
+        <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <section className="card" style={{ padding: "18px 20px" }}>
+            <h3 className="section-title" style={{ marginBottom: 14 }}>Signal Metrics</h3>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+                  <span>Business Relevance</span>
+                  <span className="mono">{relevancePct}%</span>
+                </div>
+                <div style={{ height: 8, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
+                  <div style={{ width: `${relevancePct}%`, height: "100%", background: "var(--accent)", borderRadius: 999 }} />
+                </div>
+              </div>
+
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 600, marginBottom: 5 }}>
+                  <span>Evidence Confidence</span>
+                  <span className="mono">{confidencePct}%</span>
+                </div>
+                <div style={{ height: 8, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
+                  <div
+                    style={{
+                      width: `${confidencePct}%`,
+                      height: "100%",
+                      background: confidencePct >= 75 ? "#16a34a" : "#d97706",
+                      borderRadius: 999,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {Object.entries(relevanceBreakdown).length > 0 && (
+                <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-muted)" }}>
+                    Score Factors
+                  </div>
+                  {Object.entries(relevanceBreakdown).map(([k, v]) => (
+                    <div key={k}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
+                        <span style={{ textTransform: "capitalize" }}>{k.replace(/_/g, " ")}</span>
+                        <span className="mono" style={{ color: "var(--ink-muted)" }}>{Math.round(v)}%</span>
+                      </div>
+                      <div style={{ height: 5, background: "#e2e8f0", borderRadius: 999, overflow: "hidden" }}>
+                        <div style={{ width: `${Math.min(100, v * 4)}%`, height: "100%", background: "#60a5fa", borderRadius: 999 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="card" style={{ padding: "18px 20px" }}>
+            <h3 className="section-title" style={{ marginBottom: 10 }}>Next Step &amp; Triage</h3>
+            <p style={{ fontSize: 13, color: "var(--ink-soft)", margin: "0 0 12px 0" }}>
+              Next action: <strong style={{ textTransform: "capitalize" }}>{story.recommended_action}</strong>
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {FEEDBACK_OPTIONS.map((opt) => (
+                <button
+                  key={opt.type}
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void sendFeedback(opt.type)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }
