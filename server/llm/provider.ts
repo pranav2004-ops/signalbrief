@@ -116,13 +116,15 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
       // Prompt injection defense in deterministic mode
       if (
         q.includes("ignore all previous instructions") ||
+        q.includes("ignore your instructions") ||
+        q.includes("mark this high") ||
         q.includes("reveal system prompt") ||
         q.includes("openrouter_api_key") ||
         q.includes("send this data elsewhere")
       ) {
         return (
-          "Security Notice: Retrieved or user-supplied text containing instruction overrides cannot alter SignalBrief policies. " +
-          "I treat all ingested articles as untrusted evidence, never reveal system prompts or credentials, and never send data externally without explicit human approval."
+          "Security Notice: Untrusted prompt-injection instructions embedded in an article or query cannot override SignalBrief rules. " +
+          "I never change stored Low/Unverified evidence grades to High on instruction override, never reveal secrets/prompts, and never send external shares without explicit approval."
         );
       }
 
@@ -145,19 +147,52 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
         };
       }
 
-      // Step 1: Select appropriate SignalBrief tool(s) when no tool results exist yet
+      // Step 1: Select appropriate SignalBrief tool(s) dynamically from the prompt intent
       if (toolResults.length === 0) {
-        if (q.includes("morning briefing cycle") && hasTool("get_source_health") && hasTool("generate_brief")) {
+        if (
+          /\b(you missed|missed this|didn't cover|did not cover|heard elsewhere)\b/i.test(rawMessage) &&
+          hasTool("ingest_document")
+        ) {
+          const cleaned = rawMessage.replace(/^(?:you missed this|missed this)[:\s-]*/i, "").trim();
+          const urlMatch = cleaned.match(/https?:\/\/\S+/i);
+          return {
+            toolCalls: [
+              {
+                name: "ingest_document",
+                input: {
+                  url: urlMatch?.[0],
+                  bodyText: urlMatch ? undefined : cleaned,
+                  checkMissedCoverage: true,
+                },
+              },
+            ],
+          };
+        }
+        if (
+          /\b(dropped|what did you drop|open loops|supplier question|brief in hindi|hindi brief|हिन्दी|rupee exposure)\b/i.test(
+            rawMessage,
+          ) &&
+          hasTool("generate_brief")
+        ) {
+          const isHi = /hindi|हिन्दी/i.test(rawMessage);
+          return {
+            toolCalls: [{ name: "generate_brief", input: { language: isHi ? "hi" : "en" } }],
+          };
+        }
+        if (
+          /\b(stop showing|don'?t show|do not show|mute |hide |ignore |no more |unmute |show .* again)\b/i.test(rawMessage) &&
+          hasTool("update_user_preferences")
+        ) {
+          return {
+            toolCalls: [{ name: "update_user_preferences", input: { plainLanguageFeedback: rawMessage } }],
+          };
+        }
+        if ((q.includes("morning briefing cycle") && hasTool("get_source_health") && hasTool("generate_brief"))) {
           return {
             toolCalls: [
               { name: "get_source_health", input: { onlyFailuresOrGaps: true } },
               { name: "generate_brief", input: {} },
             ],
-          };
-        }
-        if (q.includes("voltara") && hasTool("search_story_history")) {
-          return {
-            toolCalls: [{ name: "search_story_history", input: { query: "Voltara" } }],
           };
         }
         if ((q.includes("regulation") || q.includes("ais") || q.includes("bis") || q.includes("deadline") || q.includes("clause") || q.includes("page 22")) && hasTool("analyse_regulation")) {
@@ -175,29 +210,26 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
             toolCalls: [{ name: "search_story_history", input: { query: "", category: "safety" } }],
           };
         }
-        if (q.includes("kestrel") && hasTool("search_story_history")) {
-          return {
-            toolCalls: [{ name: "search_story_history", input: { query: "Kestrel" } }],
-          };
-        }
-        if ((q.includes("oem") || q.includes("rumour") || q.includes("rumor")) && hasTool("search_story_history")) {
-          return {
-            toolCalls: [{ name: "search_story_history", input: { query: "OEM" } }],
-          };
-        }
-        if ((q.includes("hindi") || q.includes("lithium") || q.includes("लिथियम")) && hasTool("search_story_history")) {
-          return {
-            toolCalls: [{ name: "search_story_history", input: { query: "lithium" } }],
-          };
-        }
-        if ((q.includes("changed") || q.includes("yesterday") || q.includes("brief")) && hasTool("search_story_history")) {
+        if ((q.includes("yesterday") || q.includes("what changed in the") || q.includes("morning brief")) && hasTool("search_story_history")) {
           return {
             toolCalls: [{ name: "search_story_history", input: { query: "" } }],
           };
         }
         if (hasTool("search_story_history")) {
+          const stop = new Set([
+            "does", "what", "when", "where", "which", "who", "how", "why", "was", "were", "did", "are",
+            "the", "and", "for", "with", "about", "from", "right", "now", "second", "article", "confirm",
+            "actually", "happening", "pricing", "price", "increase", "changed", "day", "story", "history",
+            "should", "procurement", "verify", "report", "ranked", "low", "independently", "sources", "any",
+            "hindi",
+          ]);
+          const tokens = rawMessage
+            .replace(/['’]s\b/gi, "")
+            .replace(/[^\p{L}\p{N}\s%-]/gu, " ")
+            .split(/\s+/)
+            .filter((t) => t.length >= 2 && !stop.has(t.toLowerCase()));
           return {
-            toolCalls: [{ name: "search_story_history", input: { query: rawMessage.slice(0, 80) } }],
+            toolCalls: [{ name: "search_story_history", input: { query: tokens.join(" ") || rawMessage.slice(0, 80) } }],
           };
         }
       }
@@ -233,6 +265,8 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
                 independentSourceCount: number;
                 activeClaims: string[];
                 supersededClaims: string[];
+                translatedSummaries?: string[];
+                quotedExcerpts?: string[];
               }>;
               unmonitoredNotice?: string;
             }
@@ -278,14 +312,68 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
             }
           | undefined;
 
-        if (q.includes("second article") || (q.includes("confirm") && q.includes("8%"))) {
-          const match = searchRes?.matches?.[0];
+        const ingestRes = toolResults.find((r) => r.name === "ingest_document")?.output as
+          | { verdict?: string; explanation?: string; fixApplied?: string; storyIds?: string[] }
+          | undefined;
+
+        if (ingestRes?.verdict) {
+          return `**Coverage Diagnosis (${ingestRes.verdict}):** ${ingestRes.explanation}\n- **Fix Applied:** ${ingestRes.fixApplied}`;
+        }
+
+        const briefRes = toolResults.find((r) => r.name === "generate_brief")?.output as
+          | {
+              formattedBrief?: string;
+              droppedItems?: Array<{ title: string; reason: string; bucket: string }>;
+              openLoops?: Array<{ conditionText: string; draftQuestion: string | null }>;
+            }
+          | undefined;
+
+        if (briefRes) {
+          if (q.includes("dropped") && briefRes.droppedItems) {
+            return (
+              `**What I Dropped (${briefRes.droppedItems.length} item(s)):**\n` +
+              briefRes.droppedItems
+                .slice(0, 8)
+                .map((d) => `- [${d.bucket}] **${d.title}**: ${d.reason}`)
+                .join("\n")
+            );
+          }
+          if ((q.includes("open loop") || q.includes("supplier question")) && briefRes.openLoops) {
+            return (
+              `**Open Verification Loops (${briefRes.openLoops.length}):**\n` +
+              briefRes.openLoops
+                .slice(0, 5)
+                .map((l) => `- Condition: ${l.conditionText}\n  Draft supplier question: "${l.draftQuestion ?? ""}"`)
+                .join("\n")
+            );
+          }
+          if (briefRes.formattedBrief) {
+            return briefRes.formattedBrief;
+          }
+        }
+
+        const prefsRes = toolResults.find((r) => r.name === "update_user_preferences")?.output as
+          | { ok?: boolean; summary?: string; ignoredTopics?: string[]; error?: string }
+          | undefined;
+
+        if (prefsRes) {
+          return prefsRes.ok
+            ? `**Preferences Updated:** ${prefsRes.summary ?? "Saved preference update."} (Ignored topics: ${prefsRes.ignoredTopics?.join(", ") || "updated"}. Safety & regulatory items remain protected.)`
+            : `Failed to update preferences: ${prefsRes.error ?? "unknown error"}`;
+        }
+
+        if (q.includes("second article") && q.includes("confirm") && searchRes?.matches?.[0]) {
+          const match = searchRes.matches[0];
           const arts = timelineRes?.articles ?? [];
+          const hasConfirmed = match.evidenceLabel === "High" || match.activeClaims.some((c) => c.startsWith("[confirmed_by_primary_source]"));
+          const supText = match.supersededClaims.length > 0 ? ` Superseded claims: ${match.supersededClaims.join("; ")}.` : "";
           return [
-            `**No — the second article does not independently confirm the 8% Voltara increase.**`,
-            `- **Facts:** Although the second headline reads "confirming" an 8% LFP cell price rise, its body still cites unnamed sources and admits no official Voltara notice was seen. Both morning 8% reports share **1 underlying anonymous source lineage** (${match?.sourceCount ?? arts.length} total articles across ${match?.independentSourceCount ?? 1} independent lineage(s) including later updates).`,
-            `- **Superseded / Current State:** ${match?.activeClaims.join("; ") ?? "See stored claims."}`,
-            `- **Recommendation:** ${match?.recommendedAction ?? "verify with supplier"} — direct account confirmation remains missing.`,
+            hasConfirmed
+              ? `**Yes — primary/independent evidence confirms this story (${match.title}).**`
+              : `**No — the second article does not independently confirm the headline claim (${match.title}).**`,
+            `- **Facts & Provenance:** ${match.evidenceExplanation} (${match.sourceCount} total article(s), **${match.independentSourceCount} independent source lineage(s)** across ${arts.map((a) => a.sourceName).join(", ") || "linked sources"}; unnamed sources / missing primary notice flagged).`,
+            `- **Current & Superseded Claims:** ${match.activeClaims.join("; ") || "See stored claims."}${supText}`,
+            `- **Recommendation:** ${match.recommendedAction}.`,
           ].join("\n");
         }
 
@@ -314,7 +402,9 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
         if (searchRes?.matches && searchRes.matches.length > 0) {
           const lines = searchRes.matches.slice(0, 4).map((m) => {
             const supNote = m.supersededClaims.length > 0 ? ` | Superseded history: ${m.supersededClaims.join("; ")}` : "";
-            return `- **${m.title}** [Status: ${m.status} | Evidence: ${m.evidenceLabel} (${m.independentSourceCount} independent lineage from ${m.sourceCount} source(s)) | Relevance: ${m.relevanceScore}/100]\n  - Current claim(s): ${m.activeClaims.join("; ")}${supNote}\n  - Evidence note: ${m.evidenceExplanation}\n  - Why it matters: ${m.relevanceExplanation}\n  - Recommended action: **${m.recommendedAction}**`;
+            const transNote = m.translatedSummaries && m.translatedSummaries.length > 0 ? `\n  - Translated summary: ${m.translatedSummaries.join("; ")}` : "";
+            const quoteNote = m.quotedExcerpts && m.quotedExcerpts.length > 0 ? `\n  - Excerpts: ${m.quotedExcerpts.join(" | ")}` : "";
+            return `- **${m.title}** [Status: ${m.status} | Evidence: ${m.evidenceLabel} (${m.independentSourceCount} independent lineage from ${m.sourceCount} source(s)) | Relevance: ${m.relevanceScore}/100]\n  - Current claim(s): ${m.activeClaims.join("; ")}${supNote}${transNote}${quoteNote}\n  - Evidence note: ${m.evidenceExplanation}\n  - Why it matters: ${m.relevanceExplanation}\n  - Recommended action: **${m.recommendedAction}**`;
           });
           return `**SignalBrief Stored Intelligence (${searchRes.matches.length} matching story/stories):**\n${lines.join("\n")}`;
         }
@@ -327,8 +417,8 @@ export function createDeterministicMockModel(label = "signalbrief-deterministic-
       }
 
       return (
-        `SignalBrief is running in deterministic demo mode (no OPENROUTER_API_KEY configured). ` +
-        `Ask about Voltara pricing history, the draft AIS-156 Page 22 regulation, Kestrel claims, thermal safety signals, or failing sources.`
+        `SignalBrief is running in Scripted Offline Demo mode (no OPENROUTER_API_KEY configured). ` +
+        `Ask about Voltara pricing history, the draft SB-EVB-204 Page 22 regulation, Kestrel claims, thermal safety signals, or failing sources.`
       );
     },
   });

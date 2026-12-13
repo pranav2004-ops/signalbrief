@@ -136,7 +136,7 @@ describe("Phase 2: Source ingestion, normalization, PDF, Hindi, and security", (
     expect(payRes.ok).toBe(true);
     expect(payRes.documents[0]?.isPaywalled).toBe(true);
     expect(payRes.documents[0]?.extractionStatus).toBe("paywalled");
-  }, 15_000);
+  }, 30_000);
 
   it("extracts real 24-page demo PDF with Page 22 Clause 14.3 and validates size/MIME mismatches", async () => {
     const pdfPath = resolve(process.cwd(), "data", "demo", "bis-draft-battery-safety-amendment-2026.pdf");

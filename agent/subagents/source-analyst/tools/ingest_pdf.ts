@@ -1,1 +1,1 @@
-export { default } from "../../../tools/ingest_pdf.js";
+export { default } from "../../../lib/tools/ingest_pdf.js";

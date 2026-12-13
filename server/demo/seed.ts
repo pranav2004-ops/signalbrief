@@ -11,6 +11,7 @@ import {
 import { DEFAULT_RELEVANCE_WEIGHTS } from "../domain/types.js";
 import {
   buildDemoSources,
+  buildValidatedLivePublicSources,
   DEMO_ORG_ID,
   DEMO_USER_ID,
   SECONDARY_ORG_ID,
@@ -51,7 +52,7 @@ export function seedProfilesAndSources(db: DatabaseSync): {
       competitors_json: JSON.stringify(["ApexCell Packs", "GridVolt Mobility", "Kestrel Energy"]),
       suppliers_json: JSON.stringify(["Voltara Cells", "SinoLFP Trading", "IndiBMS Components"]),
       strategic_priorities_json: JSON.stringify([
-        "AIS-156 / BIS thermal safety compliance ahead of certification windows",
+        "SB-EVB-204 / EV thermal safety compliance ahead of certification windows",
         "Protect LFP cell gross margins under sub-1 MWh and 1-3 MWh procurement tiers",
         "Zero field thermal safety incidents on Bengaluru & Pune fleet deployments",
         "Expand 2W OEM supply contracts while managing supplier concentration risk",
@@ -68,10 +69,10 @@ export function seedProfilesAndSources(db: DatabaseSync): {
     const evTopics = [
       {
         id: "top_bis_ais",
-        name: "BIS Standards & AIS-156 / AIS-038 Compliance",
-        description: "Indian traction battery safety standards, thermal propagation, and BMS telemetry mandates.",
+        name: "EV Battery Safety & Regulatory Standards Compliance",
+        description: "Battery safety standards, thermal propagation, and BMS telemetry mandates.",
         category: "regulation",
-        keywords: ["AIS-156", "AIS 156", "AIS-038", "IS 17855", "BIS", "thermal propagation", "certification"],
+        keywords: ["SB-EVB-204", "SBN-9902", "SB-REG-27", "AIS-156", "IS 17855", "BIS", "thermal propagation", "certification"],
         priority: 1.5,
       },
       {
@@ -207,4 +208,20 @@ export function seedProfilesAndSources(db: DatabaseSync): {
       sourcesSeeded: demoSources.length,
     };
   });
+}
+
+export function seedValidatedLivePublicSources(db: DatabaseSync, orgId: string = DEMO_ORG_ID): number {
+  const ts = nowIso();
+  const liveSources = buildValidatedLivePublicSources(orgId);
+  for (const src of liveSources) {
+    const existing = db.prepare("SELECT id FROM sources WHERE id = ?").get(src.id);
+    if (!existing) {
+      upsertSource(db, {
+        ...src,
+        created_at: ts,
+        updated_at: ts,
+      });
+    }
+  }
+  return liveSources.length;
 }

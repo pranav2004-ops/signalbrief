@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     outboxId?: string;
     organizationId?: string;
     storyId?: string;
+    briefingId?: string;
     channel?: string;
     recipient?: string;
     subject?: string;
@@ -33,11 +34,12 @@ export async function POST(request: Request) {
     const orgId = body.organizationId ?? resolveOrgId(null);
     db.prepare(
       `INSERT INTO notification_outbox (id, organization_id, story_id, briefing_id, channel, recipient, subject, body, status, approval_metadata_json, created_at, updated_at)
-       VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 'pending_approval', ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?, ?)`,
     ).run(
       id,
       orgId,
       body.storyId ?? null,
+      body.briefingId ?? null,
       body.channel ?? "email_ceo_digest",
       body.recipient ?? "CEO / Leadership",
       body.subject ?? "SignalBrief Intelligence Update",

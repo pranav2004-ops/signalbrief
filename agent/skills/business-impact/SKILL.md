@@ -1,21 +1,19 @@
 ---
-description: Procedure for assessing organization-specific business impact, separating evidence confidence from business relevance, and recommending controlled verification actions.
+description: Use when ranking stories or explaining why one matters, or does not, to the active company, and before recommending any action. Not for grading whether a claim is true.
 ---
 
-# Business Impact Skill
+# Business impact
 
-Use this procedure when scoring or explaining why a story matters to the active organization profile.
+Relevance and evidence are separate. A thin safety report can be urgent; a well-sourced announcement can be irrelevant.
 
-## 1. Relevance vs Confidence Separation
-- **Evidence confidence** and **business relevance** are independent dimensions.
-- A weakly sourced safety signal (e.g., internal thermal thread with `Low` evidence) can still have **high business relevance and urgency** (`safety_watch = true`).
-- A well-evidenced press release or unrelated-geography plant announcement can have **low business relevance**.
+## Steps
+1. Read the active profile (products, geography, suppliers, competitors, order volumes, priorities, ignored topics) and run `calculate_relevance` (via `impact-analyst` from root) for the story. Use its breakdown and explanation as company facts, plus anything the user has told you. Never invent suppliers, volumes or prices.
+2. Check whether the claim's conditions (volume, product, region, date) actually reach this company. If you cannot tell, list it as unknown.
+3. Rank: possible safety harm, then binding or near-deadline regulation, then cost or supply exposure, then competitor and market moves, then general interest.
+4. Never drop a safety or regulatory item because of reader feedback; only optional topics can be muted.
+5. Pick one action: `verify with supplier`, `ask procurement`, `review affected product`, `consult compliance`, `monitor next notification`, `request test data`, `investigate competitor`, `no action now`, `escalate for human review`.
 
-## 2. Company-Specific Grounding
-- Read the active organization's `industry`, `geography`, `procurement_profile`, `suppliers_json`, `competitors_json`, `customer_segments`, `strategic_priorities_json`, and `ignored_topics_json`.
-- Check order-volume thresholds (e.g., `< 1 MWh` vs `>= 5 MWh`) and product exemptions before claiming financial impact.
-- Never invent supplier names, contract prices, or purchase volumes not present in the organization profile or stored claims.
+With Low or Unverified evidence, recommend a check, never a commercial decision. `no action now` is a valid answer.
 
-## 3. Controlled Decision & Action Format
-- Separate outputs into: **Fact**, **Implication**, **Recommendation**, **Assumption**, **Unknown**.
-- Use only the controlled action vocabulary: `verify with supplier`, `ask procurement`, `review affected product`, `consult compliance`, `monitor next notification`, `request test data`, `investigate competitor`, `no action now`, `escalate for human review`.
+## Output
+Fact, Implication, Recommendation, Assumption, Unknown. One line each.

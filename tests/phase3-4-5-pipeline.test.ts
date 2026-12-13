@@ -46,16 +46,16 @@ describe("Phases 3, 4, 5: Intelligence pipeline, Voltara correction, and Regulat
     // Regulatory PDF: 24 pages, Page 22, draft status, deterministic 30-day deadline (2026-12-01 + 30d = 2026-12-31)
     const regItems = listRegulatoryItems(db, DEMO_ORG_ID);
     expect(regItems.length).toBeGreaterThanOrEqual(1);
-    const bisReg = regItems.find((r) => r.document_number?.includes("BIS-TED-27"));
+    const bisReg = regItems.find((r) => r.document_number?.includes("SB-REG-27"));
     expect(bisReg).toBeDefined();
     expect(bisReg?.document_type).toBe("draft");
     expect(bisReg?.comment_deadline).toBe("2026-12-31");
     expect(bisReg?.relevant_sections_json).toContain("22");
     expect(bisReg?.relevant_sections_json).toContain("Clause 14.3");
 
-    // Scorer precedence: Draft AIS-156 must explain Clause 14.3 (not VP-2611-C), EcoLoop must explain recycling (not 6.5% lithium decline)
-    const aisStory = stories.find((s) => s.title.toLowerCase().includes("ais-156"));
-    expect(aisStory?.relevance_explanation).toContain("AIS-156");
+    // Scorer precedence: Draft SB-EVB-204 must explain Clause 14.3 (not VP-2611-C), EcoLoop must explain recycling (not 6.5% lithium decline)
+    const aisStory = stories.find((s) => s.title.toLowerCase().includes("sb-evb-204"));
+    expect(aisStory?.relevance_explanation).toContain("SB-EVB-204");
     expect(aisStory?.relevance_explanation).not.toContain("VP-2611-C");
     const ecoloopStory = stories.find((s) => s.title.toLowerCase().includes("ecoloop"));
     expect(ecoloopStory?.relevance_explanation.toLowerCase()).toContain("recycling");
@@ -247,7 +247,7 @@ describe("Phases 3, 4, 5: Intelligence pipeline, Voltara correction, and Regulat
 
     // Headline calls document final, body marks it draft
     const cls = classifyRegulatoryDocumentType(
-      "Final AIS-156 Rules Issued Today",
+      "Final SB-EVB-204 Rules Issued Today",
       "Status: DRAFT FOR PUBLIC CONSULTATION. Comments are invited within 30 days.",
     );
     expect(cls.documentType).toBe("draft");

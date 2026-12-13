@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ArticleRecord, StoryRecord, StoryRelationshipType } from "../domain/types.js";
+import { extractPercentagesStrict, extractProductToken } from "../claims/extractor.js";
 
 const STOP_WORDS = new Set([
   "the", "a", "an", "and", "or", "for", "of", "to", "in", "on", "at", "by", "with", "from",
@@ -8,9 +9,25 @@ const STOP_WORDS = new Set([
   "illustrative", "next", "quarter", "new", "their", "about", "into", "over", "under", "more",
 ]);
 
-const KNOWN_ENTITIES = [
-  "voltara", "kestrel", "apexcell", "gridvolt", "ecoloop", "voltpack",
-  "bis-ted-27", "ais-156", "ais 156", "ais-038", "is 17855", "morth", "niti",
+const ENTITY_STOP = new Set([
+  "Trade", "Note", "Update", "Correction", "Clarification", "Corrigendum", "Notice",
+  "Battery", "Cell", "Cells", "Supply", "Weekly", "Daily", "India", "Industry",
+  "Sources", "According", "Meanwhile", "However", "Although", "Because", "Since",
+  "During", "Draft", "Amendments", "Amendment", "Standards", "Standard", "Regulation",
+  "Ministry", "Bureau", "Technical", "Committee", "Document", "Status", "Public",
+  "Consultation", "Published", "Comments", "Clause", "Section", "Page", "Annex",
+  "Social", "Analyst", "Post", "Internal", "Engineering", "Slack", "Thread", "Summary",
+  "Field", "Service", "Lead", "Seeing", "Independent", "Illustrative", "Demo", "Data",
+  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+  "January", "February", "March", "April", "May", "June", "July", "August",
+  "September", "October", "November", "December", "Orders", "Order", "Press", "Release",
+  "Electric", "Two", "Three", "Pack", "Packs", "Lithium", "Carbonate", "Spot",
+  "Bengaluru", "Pune", "Hosur", "Mumbai", "Gujarat", "Sanand", "Ningbo", "China",
+  "LFP", "NMC", "BMS", "EV", "OEM", "OEMs", "REESS", "MWh", "kWh", "Q1", "Q2", "Q3", "Q4",
+]);
+
+const TECHNICAL_CODES = [
+  "sb-reg-27", "sb-evb-204", "sbn-9902", "bis-ted-27", "ais-156", "ais 156", "ais-038", "is 17855", "morth", "niti",
   "vp-2611-c", "cdsco", "fssai",
 ];
 
@@ -22,47 +39,41 @@ export function tokenizeNormalized(text: string): string[] {
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 }
 
-const TITLE_ENTITY_IGNORE = new Set([
-  "the", "a", "an", "and", "or", "for", "of", "to", "in", "on", "at", "by", "with", "from",
-  "new", "top", "live", "news", "world", "india", "indian", "us", "uk", "how", "why", "what",
-  "launches", "launch", "says", "said", "amid", "after", "over", "under", "big", "deal",
-  "talks", "report", "reports", "update", "business", "market", "supply", "chain", "company",
-  "watch", "centre", "center", "excellence", "network", "across", "global", "national",
-]);
+export function extractDynamicEntities(text: string): string[] {
+  const found = new Set<string>();
+  const lower = text.toLowerCase();
 
-function extractDynamicBrands(text: string): string[] {
-  const brands: string[] = [];
-  const matches = text.match(/\b[A-Z][A-Za-z0-9&.-]{1,24}\b/g) ?? [];
-  for (const m of matches) {
-    const clean = m.replace(/[.,:;!?]+$/, "").toLowerCase();
-    if (clean.length >= 3 && !TITLE_ENTITY_IGNORE.has(clean) && !STOP_WORDS.has(clean)) {
-      brands.push(clean);
+  for (const code of TECHNICAL_CODES) {
+    if (lower.includes(code)) {
+      found.add(code.replace(/\s+/g, "-"));
     }
   }
-  return brands;
+
+  // Dynamically extract capitalized proper-noun entities (e.g. Zentrix, Voltara, Kestrel, CATL)
+  for (const m of text.slice(0, 650).matchAll(/\b([A-Z][A-Za-z0-9]{2,})\b/g)) {
+    const word = m[1]!;
+    if (!ENTITY_STOP.has(word)) {
+      found.add(word.toLowerCase());
+    }
+  }
+
+  return Array.from(found);
 }
 
 export function extractEntitiesAndTopics(text: string): {
   entities: string[];
   topics: string[];
+  products: string[];
   numbers: string[];
 } {
   const lower = text.toLowerCase();
-  const entities: string[] = [];
-  for (const ent of KNOWN_ENTITIES) {
-    if (lower.includes(ent)) {
-      entities.push(ent.replace(/\s+/g, "-"));
-    }
-  }
-  // Also extract capitalized brand/company names from the headline (first line)
-  const firstLine = text.split(/\r?\n/)[0] ?? "";
-  for (const b of extractDynamicBrands(firstLine)) {
-    entities.push(b);
-  }
+  const entities = extractDynamicEntities(text);
 
   const topics: string[] = [];
-  if (/(price|pricing|hike|increase|rate card|cost|कीमत|निचले|गिरावट|नरमी|mwh)/i.test(lower)) topics.push("pricing");
-  if (/(ais-156|ais 156|is 17855|bis|draft|amendment|notification|consultation|regulation|clause|deadline)/i.test(lower)) {
+  if (/(price|pricing|hike|increase|rise|rising|rate card|cost|कीमत|निचले|गिरावट|नरमी|mwh)/i.test(lower)) {
+    topics.push("pricing");
+  }
+  if (/(sb-evb-204|sbn-9902|sb-reg-27|ais-156|ais 156|is 17855|bis|draft|amendment|notification|consultation|regulation|clause|deadline)/i.test(lower)) {
     topics.push("regulation");
   }
   if (/(thermal|runaway|safety|recall|defect|batch|temperature|venting|vp-2611)/i.test(lower)) topics.push("safety");
@@ -71,14 +82,20 @@ export function extractEntitiesAndTopics(text: string): {
   if (/(factory|plant|parcel|land|gigafactory|facility|commissioning)/i.test(lower)) topics.push("capacity");
   if (/(lithium|लिथियम)/i.test(lower)) topics.push("lithium");
 
-  const numbers = Array.from(lower.matchAll(/\b\d+(?:\.\d+)?\s*(?:%|mwh|kwh|mm|days|x|crore|lakh)\b/gi)).map((m) =>
+  const products: string[] = [];
+  const product = extractProductToken(text);
+  if (product) products.push(product.toLowerCase());
+
+  const pcts = extractPercentagesStrict(text).map((p) => `${p}%`);
+  const unitNums = Array.from(lower.matchAll(/\b\d+(?:\.\d+)?\s*(?:mwh|kwh|mm|days|x|crore|lakh)\b/gi)).map((m) =>
     m[0].replace(/\s+/g, "").toLowerCase(),
   );
 
   return {
     entities: Array.from(new Set(entities)),
     topics: Array.from(new Set(topics)),
-    numbers: Array.from(new Set(numbers)),
+    products: Array.from(new Set(products)),
+    numbers: Array.from(new Set([...pcts, ...unitNums])),
   };
 }
 
@@ -96,7 +113,7 @@ export function jaccardSimilarity(a: readonly string[], b: readonly string[]): n
 
 export function isCorrectionLikeDocument(title: string, body: string): boolean {
   const combined = `${title}\n${body}`.toLowerCase();
-  return /\b(correction|corrigendum|clarifying earlier|clarification|retracted|retraction|revised|instead of|not 8%|supersedes)\b/i.test(
+  return /\b(correction notice|correction\s*&|corrigendum|erratum|retracted|retraction|clarification:|clarifying earlier|clarifies|instead of|not\s+-?\d+(?:\.\d+)?%|supersedes|superseding|revised\s+(?:up|down)?\s*(?:to|at)\s+-?\d+(?:\.\d+)?%|from\s+-?\d+(?:\.\d+)?%\s+to\s+-?\d+(?:\.\d+)?%)\b/i.test(
     combined,
   );
 }
@@ -125,6 +142,27 @@ export function scoreArticleAgainstStory(
   const sharedEntities = artMeta.entities.filter((e) => stMeta.entities.includes(e));
   const sharedTopics = artMeta.topics.filter((t) => stMeta.topics.includes(t));
 
+  // Product/chemistry guard: e.g. Voltara NMC 13% must NOT merge into Voltara LFP 8%/3%
+  const artChemistry = artMeta.products.filter((p) => p === "lfp" || p === "nmc" || p === "solid-state" || p === "sodium-ion");
+  const stChemistry = stMeta.products.filter((p) => p === "lfp" || p === "nmc" || p === "solid-state" || p === "sodium-ion");
+  const hasChemistryMismatch =
+    artChemistry.length > 0 &&
+    stChemistry.length > 0 &&
+    artChemistry.every((c) => !stChemistry.includes(c)) &&
+    !/across all chemistries/i.test(artText);
+
+  if (hasChemistryMismatch) {
+    return {
+      storyId: story.id,
+      score: 0.15,
+      decision: "separate",
+      relationshipType: "background",
+      rationale: `Distinct product/chemistry scope (${artChemistry.join(",")} vs ${stChemistry.join(",")}); kept separate.`,
+      sharedEntities,
+      sharedTopics,
+    };
+  }
+
   const titleTokensA = tokenizeNormalized(article.title);
   const titleTokensB = tokenizeNormalized(story.title);
   const titleSim = jaccardSimilarity(titleTokensA, titleTokensB);
@@ -133,8 +171,7 @@ export function scoreArticleAgainstStory(
   const bodyTokensB = tokenizeNormalized(stText);
   const bodySim = jaccardSimilarity(bodyTokensA, bodyTokensB);
 
-  // Guardrail: Sharing ONLY a company name (e.g., Voltara pricing vs Voltara new factory)
-  // without a shared topic/event predicate must NOT merge.
+  // Guardrail: Sharing ONLY a company name without a shared topic/event predicate must NOT merge.
   const hasCompanyOnlyOverlap =
     sharedEntities.length > 0 && sharedTopics.length === 0 && titleSim < 0.25 && bodySim < 0.22;
 
@@ -151,10 +188,13 @@ export function scoreArticleAgainstStory(
   }
 
   let score = titleSim * 0.42 + bodySim * 0.28;
+  const sharedProducts = artMeta.products.filter((p) => stMeta.products.includes(p));
   if (sharedEntities.length > 0 && sharedTopics.length > 0) {
     score += 0.34;
   } else if (sharedEntities.length > 0) {
     score += 0.12;
+  } else if (sharedTopics.length > 0 && sharedProducts.length > 0 && (bodySim >= 0.22 || titleSim >= 0.2)) {
+    score += 0.3;
   }
 
   const artNums = new Set(artMeta.numbers);

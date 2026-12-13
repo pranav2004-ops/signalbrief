@@ -18,10 +18,10 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ sourceId, organizationId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { getArticle } = await import("../../server/database/repositories.js");
-    const { runSourceIngestion } = await import("../../server/ingestion/service.js");
-    const { processArticleIntoIntelligence } = await import("../../server/pipeline/orchestrator.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { getArticle } = await import("../../../server/database/repositories.js");
+    const { runSourceIngestion } = await import("../../../server/ingestion/service.js");
+    const { processArticleIntoIntelligence } = await import("../../../server/pipeline/orchestrator.js");
 
     const db = getDb();
     const res = await runSourceIngestion(db, sourceId);

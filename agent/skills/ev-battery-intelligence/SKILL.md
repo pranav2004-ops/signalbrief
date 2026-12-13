@@ -1,23 +1,20 @@
 ---
-description: Domain knowledge for EV battery-pack intelligence, chemistry taxonomy (LFP/NMC/solid-state), cell procurement tiers, Indian BIS/AIS-156/AIS-038 regulatory ecosystem, and lab-vs-commercial readiness evaluation.
+description: Use for EV battery cell, pack, material, safety or supplier stories, to judge commercial readiness and what a price or technology signal means. Skip for companies outside this sector.
 ---
 
-# EV Battery Intelligence Skill
+# EV battery intelligence
 
-Use this procedure when analysing EV battery, cell supply, safety, or Indian regulatory stories (and adapt dynamically when the active organization profile is in another sector).
+## Technology claims
+Look for an independent test, production timeline, cost per kWh, cycle life and behaviour in high ambient heat. List which are missing. Without them it is a company claim with Low evidence.
 
-## 1. Chemistry & Commercial Readiness
-- **LFP (Lithium Iron Phosphate)** vs **NMC (Nickel Manganese Cobalt)**: Distinguish prismatic vs cylindrical form factors, energy density vs cycle life, and thermal runaway onset temperatures.
-- **Lab Breakthroughs vs Commercial Production**: When evaluating announcements (e.g., solid-state 2x range claims), require:
-  1. Independent third-party test data (e.g., ARAI, NABL, UL)
-  2. Commercial SOP timeline and pilot line capacity
-  3. Unit cost (`$/kWh`) and cycle-life / thermal performance at Indian ambient temperatures (`40–45°C`).
-  Without these, label as a `company_claim` with `Low` evidence confidence.
+## Price signals
+A raw material price (lithium carbonate, precursor, graphite) is not a cell price. Ask which chemistry, format, order volume, contract type and start date a change covers. Do not assume it reaches existing contracts.
 
-## 2. Procurement & Order-Tier Mechanics
-- Check order-volume thresholds (`< 1 MWh` spot/pilot batches vs `>= 1 MWh` or `>= 5 MWh` indexed OEM contracts) against the active company's `procurement_profile`.
-- Separate raw input signals (lithium carbonate, cathode precursor, graphite) from finished cell pricing notices.
+## Safety signals
+Record batch or lot, symptom, number of independent observations and test conditions. State no root cause without one. Suggest checking whether the batch is in use.
 
-## 3. Indian Regulatory Ecosystem
-- Key standards and bodies: **BIS** (`IS 17855`), **ARAI / MoRTH** (`AIS-156`, `AIS-038` Phase 2/amendments), **Ministry of Heavy Industries**, **Ministry of Power**, **NITI Aayog**, **CPCB** (Battery Waste Management).
-- Never assume an older draft or consultation is final law. Always verify `document_status`, `publication_date`, vehicle categories (`L1`/`L2` 2W, `L5` 3W, `< 15 kWh`), and exemptions (e.g., stationary storage `> 50 kWh`).
+## Indian regulation
+Relevant bodies include BIS, ARAI and MoRTH (AIS-156, AIS-038) and CPCB for battery waste. A standard number in an article does not show it applies or is final; check the document itself using the `regulatory-analysis` skill.
+
+## Example
+"New cell doubles range", company release only. Answer: "Company claim, Low. Missing independent test, production date and cost per kWh. No action now; request test data if it is one of our suppliers."

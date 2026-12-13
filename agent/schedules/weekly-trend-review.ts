@@ -1,12 +1,27 @@
 import { defineSchedule } from "eve/schedules";
+import telegram from "../channels/telegram.js";
 
 export default defineSchedule({
   cron: "30 8 * * 1",
   timezone: "Asia/Kolkata",
-  content: [
-    "Run the Monday 08:30 Asia/Kolkata Weekly Trend Review:",
-    "1. Call search_story_history with empty query to summarize top stories, corrections, and regulatory deadlines from the past week.",
-    "2. Call get_source_health to report persistent monitoring gaps.",
-    "3. Call generate_brief with amendmentNote='Weekly Trend Review' to store the weekly briefing snapshot.",
-  ].join("\n"),
+  async run({ to, waitUntil, appAuth }) {
+    waitUntil(
+      (async () => {
+        const { executeScheduledCycle } = await import("../../server/schedules/runner.js");
+        const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+        const hasBot = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && chatId);
+        const summary = await executeScheduledCycle({
+          scheduleId: "weekly-trend-review",
+          skipDirectTelegramSend: hasBot,
+        });
+
+        if (hasBot && chatId && summary.digestText) {
+          await to(telegram, { chatId }).send(
+            `Deliver the weekly Monday 08:30 IST trend summary concisely based on:\n\n${summary.digestText}`,
+            { auth: appAuth },
+          );
+        }
+      })(),
+    );
+  },
 });

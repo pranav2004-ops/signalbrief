@@ -1,1 +1,1 @@
-export { default } from "../../../tools/calculate_relevance.js";
+export { default } from "../../../lib/tools/calculate_relevance.js";

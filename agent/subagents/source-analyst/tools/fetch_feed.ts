@@ -1,1 +1,1 @@
-export { default } from "../../../tools/fetch_feed.js";
+export { default } from "../../../lib/tools/fetch_feed.js";

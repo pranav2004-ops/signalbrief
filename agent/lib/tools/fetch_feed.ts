@@ -17,10 +17,10 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ feedUrl, sourceId, organizationId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { RssAdapter } = await import("../../server/ingestion/adapters/rss-adapter.js");
-    const { persistRawDocument } = await import("../../server/ingestion/service.js");
-    const { processArticleIntoIntelligence } = await import("../../server/pipeline/orchestrator.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { RssAdapter } = await import("../../../server/ingestion/adapters/rss-adapter.js");
+    const { persistRawDocument } = await import("../../../server/ingestion/service.js");
+    const { processArticleIntoIntelligence } = await import("../../../server/pipeline/orchestrator.js");
 
     const db = getDb();
     const adapter = new RssAdapter();

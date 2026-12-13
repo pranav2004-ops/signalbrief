@@ -71,7 +71,10 @@ export default function RegulationsPage() {
       .then((d) => {
         const pg = (d.pages ?? []) as PageRow[];
         setPages(pg);
-        const relPage = selectedItem.relevantSections[0]?.pageNumber ?? pg[0]?.page_number ?? 1;
+        const primarySec =
+          selectedItem.relevantSections.find((s) => s.pageNumber === 22 || /14\.3/i.test(s.clause)) ??
+          selectedItem.relevantSections[0];
+        const relPage = primarySec?.pageNumber ?? pg[0]?.page_number ?? 1;
         setActivePageNum(relPage);
       });
   }, [selectedItem]);
@@ -142,8 +145,25 @@ export default function RegulationsPage() {
 
               <div className="grid-3">
                 <div className="card-subtle">
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>PUBLICATION & DEADLINE</div>
-                  <div style={{ fontSize: 13, marginTop: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-muted)" }}>PUBLICATION &amp; DEADLINE</span>
+                    <span
+                      className={`badge ${
+                        item.deadline_confidence === "high"
+                          ? "badge-green"
+                          : item.deadline_confidence === "medium"
+                            ? "badge-amber"
+                            : "badge-red"
+                      }`}
+                    >
+                      {item.deadline_confidence === "high"
+                        ? "Confirmed Formula"
+                        : item.deadline_confidence === "medium"
+                          ? "Inferred Rule"
+                          : "Uncertain / Verify"}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13, marginTop: 6 }}>
                     Published: <strong className="mono">{item.publication_date ?? "Unknown"}</strong>
                   </div>
                   <div style={{ fontSize: 13, marginTop: 2 }}>
@@ -156,7 +176,7 @@ export default function RegulationsPage() {
                     Raw wording: &ldquo;{item.comment_deadline_raw ?? "None"}&rdquo;
                   </div>
                   <div style={{ fontSize: 12, color: "var(--ink-muted)", marginTop: 4 }}>
-                    Basis: {item.comment_deadline_basis} (confidence: {item.deadline_confidence})
+                    Calculation: {item.comment_deadline_basis}
                   </div>
                 </div>
 
@@ -191,7 +211,9 @@ export default function RegulationsPage() {
                           if (sec.pageNumber) setActivePageNum(sec.pageNumber);
                         }}
                       >
-                        Page {sec.pageNumber ?? "?"}: {sec.clause}
+                        {sec.clause === `Page ${sec.pageNumber}`
+                          ? `Page ${sec.pageNumber ?? "?"}: ${sec.sectionHeading}`
+                          : `Page ${sec.pageNumber ?? "?"}: ${sec.clause}`}
                       </button>
                     ))}
                   </div>
@@ -252,10 +274,21 @@ export default function RegulationsPage() {
                       Page {currentPage.page_number}
                       {currentPage.section_heading ? ` · ${currentPage.section_heading}` : ""}
                     </strong>
-                    <span className="badge badge-slate">
-                      {currentPage.is_ocr === 1 ? "OCR-Derived (Verify Carefully)" : `Extracted (${currentPage.extraction_quality})`}
+                    <span className={`badge ${currentPage.is_ocr === 1 || currentPage.extraction_quality !== "high" ? "badge-amber" : "badge-green"}`}>
+                      {currentPage.is_ocr === 1
+                        ? "OCR-Derived (Verify Against PDF)"
+                        : currentPage.extraction_quality === "low" || !currentPage.text_content
+                          ? "Scanned / Empty Page — OCR Needed"
+                          : `Extracted Text (${currentPage.extraction_quality})`}
                     </span>
                   </div>
+                  {(currentPage.is_ocr === 1 || !currentPage.text_content) && (
+                    <div className="alert-banner alert-amber" style={{ marginBottom: 8, boxShadow: "none" }}>
+                      <span>
+                        Scanned/OCR limitation: this page has no native text layer or relies on OCR; verify exact numbers in the original PDF.
+                      </span>
+                    </div>
+                  )}
                   <pre
                     className="mono"
                     style={{

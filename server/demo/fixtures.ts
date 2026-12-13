@@ -58,15 +58,15 @@ export const TUESDAY_DEMO_DOCUMENTS: readonly DemoFixtureDocument[] = [
     id: "demo-art-3",
     sourceId: "src_gov_safety_pdf",
     url: "https://demo.signalbrief.local/docs/bis-draft-battery-safety-amendment-2026.pdf",
-    title: "Draft Amendments to AIS-156 / IS 17855 Battery Pack Thermal Propagation & Cell Traceability Standards",
+    title: "Draft Amendments to SB-EVB-204 / SBN-9902 Battery Pack Thermal Propagation & Cell Traceability Standards",
     body: [
-      "Ministry / BIS Technical Committee Draft Notification No. BIS-TED-27/2026-DRAFT (Illustrative Demo Data).",
+      "SignalBrief Illustrative Standards Authority Draft Notification No. SB-REG-27/2026-DRAFT (Fictional Illustrative Demo Data).",
       "Document Status: DRAFT FOR PUBLIC CONSULTATION. Published on 2026-12-01. Comments invited within 30 calendar days of publication.",
       "Clause 14.3 (Page 22): Traction battery packs for L1/L2 two-wheeler and L5 three-wheeler vehicles (LFP and NMC chemistries below 15 kWh) shall incorporate cell-level thermal barrier spacing >= 1.5 mm and continuous BMS thermal runaway pre-warning telemetry logged at 1 Hz.",
-      "Exemption Note (Page 23): Stationary grid storage > 50 kWh is excluded from this draft amendment and covered under separate CEA guidelines.",
+      "Exemption Note (Page 23): Stationary grid storage > 50 kWh is excluded from this draft amendment and covered under separate grid storage norms.",
     ].join("\n\n"),
     language: "en",
-    author: "BIS Transport Engineering Division (Illustrative)",
+    author: "SignalBrief Fictional Standards Demo Panel",
     publishedAt: "2026-12-01T04:30:00.000Z",
     sourceType: "pdf",
     headlineStrength: "neutral",
@@ -75,13 +75,13 @@ export const TUESDAY_DEMO_DOCUMENTS: readonly DemoFixtureDocument[] = [
         pageNumber: 1,
         sectionHeading: "Cover & Consultation Notice",
         textContent:
-          "DOCUMENT NO: BIS-TED-27/2026-DRAFT (ILLUSTRATIVE DEMO DOCUMENT)\nSTATUS: DRAFT FOR PUBLIC CONSULTATION\nIssue / Publication Date: 2026-12-01\nStakeholder Comments: Comments are invited within 30 calendar days of publication from OEMs, battery pack manufacturers, and testing agencies.",
+          "DOCUMENT NO: SB-REG-27/2026-DRAFT (FICTIONAL ILLUSTRATIVE DEMO DOCUMENT)\nSTATUS: DRAFT FOR PUBLIC CONSULTATION\nIssue / Publication Date: 2026-12-01\nStakeholder Comments: Comments are invited within 30 calendar days of publication from OEMs, battery pack manufacturers, and testing agencies.",
       },
       {
         pageNumber: 2,
         sectionHeading: "Scope & Definitions",
         textContent:
-          "Section 2: Applies to rechargeable energy storage systems (REESS) used in L1, L2 (electric 2-wheelers) and L5 (electric 3-wheelers) vehicles certified under AIS-156 and IS 17855.",
+          "Section 2: Applies to rechargeable energy storage systems (REESS) used in L1, L2 (electric 2-wheelers) and L5 (electric 3-wheelers) vehicles certified under SB-EVB-204 and SBN-9902.",
       },
       {
         pageNumber: 22,

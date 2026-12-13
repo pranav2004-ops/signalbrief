@@ -21,10 +21,10 @@ export default defineTool({
   async execute({ urlOrPath, sourceId, organizationId, titleOverride }) {
     const { readFileSync } = await import("node:fs");
     const { resolve, sep } = await import("node:path");
-    const { getDb } = await import("../../server/database/connection.js");
-    const { PdfAdapter, extractPdfFromBuffer } = await import("../../server/ingestion/adapters/pdf-adapter.js");
-    const { persistRawDocument } = await import("../../server/ingestion/service.js");
-    const { processArticleIntoIntelligence } = await import("../../server/pipeline/orchestrator.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { PdfAdapter, extractPdfFromBuffer } = await import("../../../server/ingestion/adapters/pdf-adapter.js");
+    const { persistRawDocument } = await import("../../../server/ingestion/service.js");
+    const { processArticleIntoIntelligence } = await import("../../../server/pipeline/orchestrator.js");
 
     const db = getDb();
     try {

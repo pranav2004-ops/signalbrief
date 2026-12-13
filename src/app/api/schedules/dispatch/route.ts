@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { getInitializedDb, resolveOrgId } from "@/lib/server-db";
-import { generateMorningBriefing } from "@server/briefing/generator";
-import { appendAuditLog } from "@server/database/repositories";
+import { resolveOrgId } from "@/lib/server-db";
+import { executeScheduledCycle } from "@server/schedules/runner";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as { scheduleId?: string; organizationId?: string };
+  const body = (await request.json().catch(() => ({}))) as { scheduleId?: string; organizationId?: string };
   const scheduleId = body.scheduleId || "morning-briefing";
   const orgId = body.organizationId ?? resolveOrgId(null);
   const origin = new URL(request.url).origin;
@@ -21,25 +20,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, dispatchedVia: "eve_dev_schedule", ...payload });
     }
   } catch {
-    // Fall through to direct deterministic briefing execution when eve dev schedule route is unavailable (e.g. production build)
+    // Fall through to direct schedule handler execution when eve dev schedule route is unavailable (e.g. production build)
   }
 
-  const db = getInitializedDb();
-  const briefing = generateMorningBriefing(db, orgId, {
-    amendmentNote: `Manual schedule run (${scheduleId})`,
-  });
-  appendAuditLog(db, {
-    actor: "schedule:manual",
-    event_type: "schedule_executed",
-    entity_type: "briefing",
-    entity_id: briefing.id,
-    details: { scheduleId },
-  });
+  const summary = await executeScheduledCycle({ scheduleId, organizationId: orgId });
+
   return NextResponse.json({
     ok: true,
     dispatchedVia: "local_schedule_runner",
     scheduleId,
-    briefingId: briefing.id,
-    version: briefing.version,
+    briefingId: summary.briefingId,
+    version: summary.briefingVersion,
+    summary,
   });
 }

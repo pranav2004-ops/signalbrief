@@ -18,9 +18,9 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ storyId, organizationId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { getOrganization, getStoryDetail } = await import("../../server/database/repositories.js");
-    const { calculateBusinessRelevance } = await import("../../server/ranking/scorer.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { getOrganization, getStoryDetail } = await import("../../../server/database/repositories.js");
+    const { calculateBusinessRelevance } = await import("../../../server/ranking/scorer.js");
 
     const db = getDb();
     const org = getOrganization(db, organizationId);

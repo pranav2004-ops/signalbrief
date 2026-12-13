@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { getInitializedDb, resolveOrgId } from "@/lib/server-db";
 import { HtmlAdapter } from "@server/ingestion/adapters/html-adapter";
-import { buildManualDocument } from "@server/ingestion/adapters/manual-adapter";
+import { buildManualDocument, parseForwardedNewsletterOrSlackExport } from "@server/ingestion/adapters/manual-adapter";
 import { extractPdfFromBuffer, PdfAdapter, validatePdfUpload } from "@server/ingestion/adapters/pdf-adapter";
 import { RssAdapter } from "@server/ingestion/adapters/rss-adapter";
+import { TelegramPublicAdapter } from "@server/ingestion/adapters/telegram-public-adapter";
 import { persistRawDocument } from "@server/ingestion/service";
-import { enrichLiveIngestedStory } from "@server/llm/enrichment";
-import { processArticleIntoIntelligence } from "@server/pipeline/orchestrator";
+import { processArticleIntoIntelligenceAsync } from "@server/pipeline/orchestrator";
 
 export const runtime = "nodejs";
 
@@ -52,17 +52,13 @@ export async function POST(request: Request) {
       };
 
       const persisted = persistRawDocument(db, docWithPath);
-      const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-      const llmEnrichment =
-        clustered.action === "created_story"
-          ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-          : { enriched: false };
+      const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
       return NextResponse.json({
         ok: true,
         article: persisted.article,
         storyId: clustered.storyId,
         status: persisted.status,
-        llmEnriched: llmEnrichment.enriched,
+        llmEnriched: clustered.llmEnriched,
       });
     }
 
@@ -80,9 +76,21 @@ export async function POST(request: Request) {
     if (body.mode === "url") {
       if (!body.url) return NextResponse.json({ ok: false, error: "url is required" }, { status: 400 });
       const targetUrl = body.url.trim();
-      const sType = body.sourceType ?? (targetUrl.toLowerCase().endsWith(".pdf") ? "pdf" : "html");
+      const sType =
+        body.sourceType ??
+        (/(?:^|\.)t\.me\//i.test(targetUrl)
+          ? "telegram_public"
+          : targetUrl.toLowerCase().endsWith(".pdf")
+            ? "pdf"
+            : "html");
       const adapter =
-        sType === "rss" ? new RssAdapter() : sType === "pdf" ? new PdfAdapter() : new HtmlAdapter();
+        sType === "rss"
+          ? new RssAdapter()
+          : sType === "pdf"
+            ? new PdfAdapter()
+            : sType === "telegram_public"
+              ? new TelegramPublicAdapter()
+              : new HtmlAdapter();
       const res = await adapter.fetch({
         id: "src_industry_portal",
         organizationId: orgId,
@@ -95,42 +103,42 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: res.error ?? "Failed to ingest URL" }, { status: 400 });
       }
       const persisted = persistRawDocument(db, res.documents[0]!);
-      const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-      const llmEnrichment =
-        clustered.action === "created_story"
-          ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-          : { enriched: false };
+      const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
       return NextResponse.json({
         ok: true,
         article: persisted.article,
         storyId: clustered.storyId,
         status: persisted.status,
-        llmEnriched: llmEnrichment.enriched,
+        llmEnriched: clustered.llmEnriched,
       });
     }
 
-    // Manual text paste
-    if (!body.title || !body.bodyText) {
-      return NextResponse.json({ ok: false, error: "title and bodyText are required" }, { status: 400 });
+    // Manual text paste / forwarded newsletter / Slack JSON export
+    if (!body.bodyText) {
+      return NextResponse.json({ ok: false, error: "bodyText is required" }, { status: 400 });
     }
-    const manualDoc = buildManualDocument({
+    const docs = parseForwardedNewsletterOrSlackExport({
+      rawPayload: body.bodyText,
       sourceId: "src_industry_portal",
-      title: body.title,
-      bodyText: body.bodyText,
+      fallbackTitle: body.title,
       url: body.url,
     });
-    const persisted = persistRawDocument(db, manualDoc);
-    const clustered = processArticleIntoIntelligence(db, orgId, persisted.article);
-    const llmEnrichment =
-      clustered.action === "created_story"
-        ? await enrichLiveIngestedStory(db, orgId, clustered.storyId, persisted.article)
-        : { enriched: false };
+    if (docs.length === 0) {
+      return NextResponse.json({ ok: false, error: "No valid content found in pasted input" }, { status: 400 });
+    }
+    const persisted = persistRawDocument(db, docs[0]!);
+    const clustered = await processArticleIntoIntelligenceAsync(db, orgId, persisted.article, { useLlm: true });
+    for (const extra of docs.slice(1, 10)) {
+      const p = persistRawDocument(db, extra);
+      await processArticleIntoIntelligenceAsync(db, orgId, p.article, { useLlm: false });
+    }
     return NextResponse.json({
       ok: true,
       article: persisted.article,
       storyId: clustered.storyId,
       status: persisted.status,
-      llmEnriched: llmEnrichment.enriched,
+      ingestedCount: docs.length,
+      llmEnriched: clustered.llmEnriched,
     });
   } catch (error) {
     return NextResponse.json(

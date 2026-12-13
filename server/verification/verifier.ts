@@ -142,8 +142,9 @@ export function assessStoryEvidence(params: {
     reasons.push("Backed directly by an official government/standards document with traceable page-level citation.");
   } else if (isCorrected && hasSuperseded) {
     label = "Moderate";
+    const latestClaim = currentClaims[currentClaims.length - 1];
     reasons.push(
-      "Clarifying trade bulletin corrected the earlier 8% figure to 3% (<1 MWh); prior claim is preserved as superseded while direct account confirmation remains open.",
+      `Clarifying bulletin superseded earlier claim(s) with updated figure (${latestClaim?.claim_text ?? "see timeline"}); prior claim is preserved as superseded while direct account confirmation remains open.`,
     );
   } else if (independentSourceCount >= 2 && !hasOnlyUnnamed) {
     label = "Moderate";
@@ -158,10 +159,10 @@ export function assessStoryEvidence(params: {
         ? "Single-party company press release with no independent validation, timeline, or cost metrics."
         : `Relies solely on unnamed sourcing (${totalSourceCount} article(s), ${independentSourceCount} independent lineage).`,
     );
-  } else if (evidence.some((e) => e.evidence_type === "internal_corroborated_observation")) {
+  } else if (evidence.some((e) => e.evidence_type === "internal_corroborated_observation" || e.evidence_type === "internal_engineering_thread")) {
     label = "Low";
     reasons.push(
-      "Internal engineering thread includes 2 separate observations (field + lab chamber), but root cause is unconfirmed and external/supplier verification is pending.",
+      "Internal engineering thread includes separate field/lab observations, but root cause is unconfirmed and external/supplier verification is pending.",
     );
   } else {
     label = "Moderate";
@@ -176,4 +177,34 @@ export function assessStoryEvidence(params: {
     missingEvidence: Array.from(new Set(missingEvidence)),
     numericalConflicts: allConflicts,
   };
+}
+
+export function formatWhatWouldChangeThis(params: {
+  evidenceLabel: EvidenceLabel;
+  missingEvidence: readonly string[];
+  subject?: string | null;
+  isRegulatory?: boolean;
+}): string | null {
+  const { evidenceLabel, missingEvidence, subject, isRegulatory } = params;
+  if (evidenceLabel === "High") {
+    return null;
+  }
+  const actor = subject?.trim() || "the named supplier";
+  if (evidenceLabel === "Disputed") {
+    return `Resolved if an official primary notice from ${actor} reconciles the conflicting figures or claims.`;
+  }
+  if (isRegulatory) {
+    return `Confirmed as binding law only when a final gazette notification or official signed amendment is published.`;
+  }
+  const firstGap = missingEvidence[0] ?? "";
+  if (/third-party test|unit cost|timeline/i.test(firstGap)) {
+    return `Upgrades from company claim if ${actor} publishes independent NABL/ARAI test data, unit cost ($/kWh), and commercial SOP timeline.`;
+  }
+  if (/named oem|operational verification/i.test(firstGap)) {
+    return `Moves from Unverified to Reported/Confirmed if a named OEM or affected supplier confirms publicly or to your procurement desk.`;
+  }
+  if (/direct primary confirmation|account-specific|unnamed|independent corroboration/i.test(firstGap)) {
+    return `Confirmed if ${actor} issues an official circular or 2 independent sources corroborate; check with your account manager.`;
+  }
+  return firstGap ? `Changes if verified: ${firstGap}` : `Changes if independent primary confirmation is received for ${actor}.`;
 }

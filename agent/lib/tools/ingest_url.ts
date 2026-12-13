@@ -23,11 +23,11 @@ export default defineTool({
   }),
   async execute({ url, sourceId, organizationId }) {
     try {
-      const { getDb } = await import("../../server/database/connection.js");
-      const { getOrganization, getSource, nowIso } = await import("../../server/database/repositories.js");
-      const { HtmlAdapter } = await import("../../server/ingestion/adapters/html-adapter.js");
-      const { persistRawDocument } = await import("../../server/ingestion/service.js");
-      const { processArticleIntoIntelligence } = await import("../../server/pipeline/orchestrator.js");
+      const { getDb } = await import("../../../server/database/connection.js");
+      const { getOrganization, getSource, nowIso } = await import("../../../server/database/repositories.js");
+      const { HtmlAdapter } = await import("../../../server/ingestion/adapters/html-adapter.js");
+      const { persistRawDocument } = await import("../../../server/ingestion/service.js");
+      const { processArticleIntoIntelligence } = await import("../../../server/pipeline/orchestrator.js");
 
       const db = getDb();
 

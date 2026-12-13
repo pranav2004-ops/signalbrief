@@ -1,13 +1,34 @@
 import { defineSchedule } from "eve/schedules";
+import telegram from "../channels/telegram.js";
 
 export default defineSchedule({
   cron: "0 8 * * 1-5",
   timezone: "Asia/Kolkata",
-  content: [
-    "Run the scheduled weekday 08:00 Asia/Kolkata Morning Briefing cycle:",
-    "1. Call get_source_health to inspect failing or stale sources and record monitoring gaps.",
-    "2. Call search_story_history to verify any pending corrections or recent developments.",
-    "3. Call generate_brief to persist the new morning briefing version without erasing prior briefings.",
-    "4. Do NOT invoke request_external_share_approval automatically; external sharing always requires explicit human approval.",
-  ].join("\n"),
+  async run({ to, waitUntil, appAuth }) {
+    waitUntil(
+      (async () => {
+        const { executeScheduledCycle } = await import("../../server/schedules/runner.js");
+        const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+        const hasBot = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && chatId);
+        const summary = await executeScheduledCycle({
+          scheduleId: "morning-briefing",
+          skipDirectTelegramSend: hasBot,
+        });
+
+        if (hasBot && chatId && summary.digestText) {
+          await to(telegram, { chatId }).send(
+            [
+              `Deliver the weekday 08:00 IST Morning Briefing (v${summary.briefingVersion ?? 1}) cleanly in at most 3 scannable items:`,
+              `- Verify stored deadlines/page citations with analyse_regulation if needed.`,
+              `- Keep every unconfirmed item paired with its 1-line "What would change this".`,
+              `- Use only verified evidence grades and end with the compact dropped/watchlist line.`,
+              "",
+              summary.digestText,
+            ].join("\n"),
+            { auth: appAuth },
+          );
+        }
+      })(),
+    );
+  },
 });

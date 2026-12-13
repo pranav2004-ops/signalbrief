@@ -192,23 +192,36 @@ export function extractRegulatoryItem(params: {
     now: params.now,
   });
 
+  const rawSections: Array<{
+    pageNumber: number | null;
+    sectionHeading: string;
+    clause: string;
+    excerpt: string;
+    hasNamedClause: boolean;
+  }> = [];
+
+  for (const p of pages) {
+    if (/clause\s+14\.3|thermal|bms|sb-evb-204|ais-156|exempt|transition|deadline/i.test(p.text_content)) {
+      const clauseHit = p.text_content.match(/Clause\s+\d+\.\d+(?:\.\d+)?/i)?.[0];
+      rawSections.push({
+        pageNumber: p.page_number,
+        sectionHeading: p.section_heading ?? `Page ${p.page_number}`,
+        clause: clauseHit ?? (p.section_heading ? p.section_heading.slice(0, 42) : `Page ${p.page_number}`),
+        excerpt: p.text_content.slice(0, 320),
+        hasNamedClause: Boolean(clauseHit),
+      });
+    }
+  }
+
+  // Prioritize pages with explicit named clauses (e.g. Page 22 Clause 14.3.1) over boilerplate pages
+  rawSections.sort((a, b) => Number(b.hasNamedClause) - Number(a.hasNamedClause) || (a.pageNumber ?? 999) - (b.pageNumber ?? 999));
+  const namedOnly = rawSections.filter((s) => s.hasNamedClause);
   const relevantSections: Array<{
     pageNumber: number | null;
     sectionHeading: string;
     clause: string;
     excerpt: string;
-  }> = [];
-
-  for (const p of pages) {
-    if (/clause\s+14\.3|thermal|bms|ais-156|exempt|transition|deadline/i.test(p.text_content)) {
-      relevantSections.push({
-        pageNumber: p.page_number,
-        sectionHeading: p.section_heading ?? `Page ${p.page_number}`,
-        clause: p.text_content.match(/Clause\s+\d+\.\d+(?:\.\d+)?/i)?.[0] ?? `Page ${p.page_number}`,
-        excerpt: p.text_content.slice(0, 320),
-      });
-    }
-  }
+  }> = (namedOnly.length > 0 ? namedOnly : rawSections.slice(0, 6)).map(({ hasNamedClause: _unused, ...rest }) => rest);
 
   if (relevantSections.length === 0 && /clause\s+\d+/i.test(fullText)) {
     const clauseMatch = fullText.match(/(Clause\s+\d+(?:\.\d+)*[^.\n]*\.)/i);
@@ -221,13 +234,15 @@ export function extractRegulatoryItem(params: {
     });
   }
 
-  const authority = /bis|bureau of indian standards/i.test(fullText)
-    ? "Bureau of Indian Standards (BIS) / Transport Engineering Division"
-    : /morth|road transport/i.test(fullText)
-      ? "Ministry of Road Transport & Highways (MoRTH)"
-      : /cdsco|fssai/i.test(fullText)
-        ? "CDSCO / FSSAI"
-        : "Issuing Authority Unspecified";
+  const authority = /signalbrief illustrative standards/i.test(fullText)
+    ? "SignalBrief Illustrative Standards Authority (Fictional Demo Panel)"
+    : /bis|bureau of indian standards/i.test(fullText)
+      ? "Bureau of Indian Standards (BIS) / Transport Engineering Division"
+      : /morth|road transport/i.test(fullText)
+        ? "Ministry of Road Transport & Highways (MoRTH)"
+        : /cdsco|fssai/i.test(fullText)
+          ? "CDSCO / FSSAI"
+          : "Issuing Authority Unspecified";
 
   const hasOcrPages = pages.some((p) => p.is_ocr === 1);
   const unreadablePages = pages.filter((p) => p.extraction_quality === "scanned_no_text" || p.extraction_quality === "empty").map((p) => p.page_number);
@@ -269,7 +284,7 @@ export function extractRegulatoryItem(params: {
       ? "Applicable to VoltPack 2W/3W traction packs (< 15 kWh). Excluded for stationary > 50 kWh."
       : "Requires compliance scope verification.",
     affected_products: affectedProducts,
-    affected_geographies: /india|ais-156|bis|cdsco/i.test(fullText) ? "India" : "Unspecified",
+    affected_geographies: /india|sb-evb-204|ais-156|bis|cdsco/i.test(fullText) ? "India" : "Unspecified",
     affected_entities: "EV OEMs, Traction Battery Pack Manufacturers, Testing Agencies",
     exemptions,
     transition_period: transitionPeriod,
