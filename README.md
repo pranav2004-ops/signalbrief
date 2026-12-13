@@ -21,15 +21,16 @@ Professionals tracking fast-moving industrial supply chains—such as EV battery
 
 ## Key Features
 
-- **Story Intelligence Graph:** Groups related articles into evolving stories with explicit claim-to-source evidence links, independent source-lineage groups, numerical contradiction tracking, and chronological event timelines.
+- **Automated 15-Minute Live News Tracker (`server/news/tracker.ts`, `server/news/scheduler.ts`):** Polls national and international RSS feeds (NDTV, ABP News, Economic Times, LiveMint, Google News, MS News / Bing News, New York Times, BBC World) every 15 minutes, filters strictly by core industry keywords for the active company profile, drops paywalled/restricted feeds automatically, and merges duplicate brand coverage.
+- **3-Minute Morning Brief (`/brief`):** Executive summary of yesterday's/recent top news ordered by importance—featuring a read-time indicator, browser Text-to-Speech **Audio Brief**, **Top 3 Must-Knows** (*What happened* + *Why it matters*), 4 fixed topic tabs (*Markets & Macro*, *Tech & Supply Chain*, *Policy & Regulation*, *Competitor & Industry Moves*), and expandable story cards.
+- **Triaged Story Intelligence (`/stories` & `/stories/[id]`):** Groups signals into *Action Required*, *Developing Signals* (2-column grid), and muted *Ecosystem Noise (`<50%`)*, with 3-point cards, hover quick actions (Bookmark, Share, Dismiss), a right-side slide-over detail drawer, and a focused 2-column executive briefing page (*1. What happened?*, *2. Why does it matter?*, *3. Evidence and Sources*).
+- **Competitors & Technology Claims (`/competitors`):** Separates *Commercial / CapEx*, *Early Stage / R&D*, and *Policy / Macro* moves with extracted entity pills, strategic impact takeaways, and one-click competitor tracking.
 - **No False Corroboration & Headline/Body Mismatch Detection:** Flags headlines that overstate body sourcing and collapses repeated anonymous/syndicated reports into one underlying lineage.
-- **Transactional Correction Engine:** Supersedes prior claims (`superseded` -> `corrected`) without erasing history, stamps older briefings with `"Correction received after this briefing"`, generates a new briefing version with side-by-side diffs, and creates visible correction notifications.
-- **Regulatory PDF Specialist:** Uses PyMuPDF (`scripts/pdf_extract.py`) for page-by-page extraction, table/heading detection, OCR/unreadable-page limitation flags, deterministic calendar/working-day deadline calculation, and direct Page-22 clause viewing (`/api/documents/[id]/pdf#page=22`).
+- **Transactional Correction Engine:** Supersedes prior claims (`superseded` -> `corrected`) without erasing history, preserves prior briefings, and creates visible correction alerts.
+- **Regulatory PDF Specialist (`/regulations`):** Uses PyMuPDF (`scripts/pdf_extract.py`) for page-by-page extraction, table/heading detection, OCR/unreadable-page limitation flags, deterministic calendar/working-day deadline calculation, and direct clause viewing.
 - **Multilingual (Hindi / Hinglish) Preservation:** Retains original Devanagari title/body and Indian numeric formatting (`1,50,000`, `lakh`, `crore`, `₹`) alongside English summaries.
-- **Company-Aware Relevance Scoring (100-point configurable):** Separates 6-factor business relevance from qualitative evidence grades (`High`, `Moderate`, `Low`, `Unverified`, `Disputed`), supports transparent user feedback learning, and adapts cleanly to a second non-EV profile (*AgriCold Logistics*).
-- **Transparent Monitoring Gaps:** Surfaces failed, paywalled, or unconfigured sources visibly in Source Monitor and Morning Briefs rather than claiming "all quiet."
-- **Scripted Offline Demo + Live OpenRouter Support:** Runs end-to-end with zero external keys or when OpenRouter quota is exhausted in **Scripted Offline Demo** mode (`eve/evals` deterministic `mockModel` querying live SQLite tool results), and switches automatically to live OpenRouter models (`nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free`) with live structured `generateObject` extraction when `OPENROUTER_API_KEY` is configured and within quota.
-- **Forwarded Correction Alerts & Telegram Schedule Handlers:** Tracks previously shared briefings/channel messages in `notification_outbox` (`forwarded_correction_alert`) whenever a later correction supersedes an earlier figure, and executes real schedule `run` handlers (`agent/schedules/*.ts`) that poll enabled live sources, generate updated briefs, and optionally deliver digests/alerts to Telegram.
+- **Company-Aware Relevance Scoring & Settings (`/settings`):** Left-nav settings workspace with visual industry switching (*VoltPack Systems* vs *AgriCold Logistics*), tag-chip editors for suppliers/competitors/ignored topics, a 100-point **Signal Scoring Model** with factor descriptions, an **Approval Queue**, and unsaved-changes protection.
+- **Scripted Offline Demo + Live OpenRouter Support:** Runs end-to-end with zero external keys in deterministic mode (`eve/evals` `mockModel`) or switches automatically to live OpenRouter models when `OPENROUTER_API_KEY` is configured.
 
 ---
 
@@ -228,12 +229,38 @@ npm run eval:live  # Live OpenRouter API run (requires OPENROUTER_API_KEY + avai
 
 ## Screenshots
 
-Captured from the running local application in `docs/screenshots/`:
-- `docs/screenshots/01-overview.png` — Overview dashboard (`13 docs -> 11 stories`) with source health gaps, correction alert, and priority signals (`VP-2611-C` & `SB-EVB-204 / SBN-9902`)
-- `docs/screenshots/02-morning-brief.png` — Morning Brief v2 with `English / हिन्दी` switcher, side-by-side `8% -> 3%` correction diff, Act Now, rupee exposure, Open Loops, and What I Dropped
-- `docs/screenshots/03-voltara-story-detail.png` — Voltara Story Detail showing Headline/Body Mismatch banner, `2` independent lineages, relevance breakdown, superseded claims, and timeline
-- `docs/screenshots/04-regulations-page22.png` — Regulatory Workspace showing Draft `SB-REG-27/2026-DRAFT` (`SB-EVB-204 / SBN-9902`), deterministic deadline basis, and Page 22 Clause 14.3.1 viewer
-- `docs/screenshots/05-ask-signalbrief.png` — Ask SignalBrief (`useEveAgent`) showing live `eve` tool calls (`search_story_history`, `get_story_timeline`, `get_claim_evidence`) against SQLite
+### Overview Dashboard
+![Overview Dashboard](screenshots/01-overview.png)
+
+### Morning Brief (3-Minute Brief)
+![Morning Brief](screenshots/02-morning-brief.png)
+
+### Live Signals & Manual Ingestion
+![Live Signals](screenshots/03-live-signals.png)
+
+### Story Intelligence
+![Story Intelligence](screenshots/04-story-intelligence.png)
+
+### Story Detail Briefing
+![Story Detail](screenshots/05-story-detail.png)
+
+### Regulations
+![Regulations](screenshots/06-regulations.png)
+
+### Competitors & Technology Claims
+![Competitors](screenshots/07-competitors.png)
+
+### Watchlist
+![Watchlist](screenshots/08-watchlist.png)
+
+### Source Monitor & Automated Live News
+![Source Monitor](screenshots/09-sources.png)
+
+### Ask SignalBrief (`eve` Agent)
+![Ask SignalBrief](screenshots/10-ask.png)
+
+### Settings & Scoring Model
+![Settings](screenshots/11-settings.png)
 
 ---
 
