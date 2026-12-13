@@ -189,7 +189,7 @@ export default function LiveSignalsPage() {
               const isHindi = a.original_language === "hi" || a.original_language === "hi-en";
               const showOrig = showOriginalHindi[a.id] ?? false;
               return (
-                <article key={a.id} className="card-subtle">
+                <article key={a.id} className="card-subtle" style={{ minWidth: 0, overflow: "hidden" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
                     <strong style={{ fontSize: 14 }}>
                       {isHindi && !showOrig && a.translated_title ? a.translated_title : a.title}
@@ -209,25 +209,24 @@ export default function LiveSignalsPage() {
                       ? a.translated_summary
                       : a.body_text.slice(0, 260) + (a.body_text.length > 260 ? "..." : "")}
                   </p>
-                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12, color: "var(--ink-muted)" }}>
-                    <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12, color: "var(--ink-muted)", minWidth: 0 }}>
+                    <div style={{ minWidth: 0, maxWidth: "100%", flex: "1 1 0%" }}>
                       <div>
                         Published: {a.published_at ? formatIst(a.published_at) : "Unknown"} · Ingested:{" "}
                         {formatIst(a.fetched_at || a.first_seen_at)}
                       </div>
-                      <div className="mono" style={{ fontSize: 11, marginTop: 2 }}>
-                        Source URL:{" "}
+                      <div style={{ fontSize: 12, marginTop: 4 }}>
                         {a.is_demo_data === 0 && !a.canonical_url.includes("demo.signalbrief.local") ? (
                           <a
                             href={a.canonical_url}
                             target="_blank"
                             rel="noreferrer"
-                            style={{ color: "var(--accent)", textDecoration: "underline" }}
+                            style={{ color: "var(--accent)", fontWeight: 600, textDecoration: "underline" }}
                           >
-                            {a.canonical_url}
+                            View Now ↗
                           </a>
                         ) : (
-                          <span>{a.canonical_url} (illustrative fixture URL)</span>
+                          <span style={{ color: "var(--ink-muted)" }}>Illustrative fixture</span>
                         )}
                       </div>
                     </div>
