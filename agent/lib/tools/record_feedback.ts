@@ -26,8 +26,8 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ storyId, feedbackType, reason, userId, organizationId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { applyUserFeedback } = await import("../../server/corrections/engine.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { applyUserFeedback } = await import("../../../server/corrections/engine.js");
 
     const db = getDb();
     try {

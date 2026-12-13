@@ -69,7 +69,7 @@ export function calculateBusinessRelevance(params: {
   const isColdChainOrg = industryLower.includes("cold") || industryLower.includes("pharma");
 
   const matchesIgnored = ignoredTopics.some((t) => t.length > 3 && lower.includes(t));
-  const isEvStory = /(lfp|nmc|sodium-ion|ais-156|ais 156|is 17855|lithium|लिथियम|battery pack|2w oem|cell price|bms)/i.test(lower);
+  const isEvStory = /(lfp|nmc|sodium-ion|sb-evb-204|sbn-9902|sb-reg-27|ais-156|ais 156|is 17855|lithium|लिथियम|battery pack|2w oem|cell price|bms)/i.test(lower);
   const isColdStory = /(cdsco|fssai|cold chain|reefer|vaccine|cold-chain)/i.test(lower);
   const industryMismatch = (isColdChainOrg && isEvStory && !isColdStory) || (isEvOrg && isColdStory && !isEvStory);
 
@@ -115,7 +115,7 @@ export function calculateBusinessRelevance(params: {
     category === "regulation" ||
     Boolean(activeClaim?.claim_type.startsWith("regulatory")) ||
     activeClaim?.claim_type === "safety_signal" ||
-    /\b(thermal runaway|recall|ais-156|ais 156|is 17855|gazette|safety defect)\b/i.test(lower);
+    /\b(thermal runaway|recall|sb-evb-204|sbn-9902|ais-156|ais 156|is 17855|gazette|safety defect)\b/i.test(lower);
 
   if (industryMismatch || (matchesIgnored && !isProtectedSafetyOrReg)) {
     rBusiness = 0.05;
@@ -133,7 +133,7 @@ export function calculateBusinessRelevance(params: {
     rStrategic = 0.88;
     rSafety = 0.92;
     rNovelty = 0.85;
-    const regRef = storyText.match(/\b(AIS-\d+(?:\/\d+)?|BIS-TED-\d+\/\d+-DRAFT|IS\s+\d+|[A-Z]{3,}-\d{2,})\b/)?.[1];
+    const regRef = storyText.match(/\b(SB-EVB-\d+|SBN-\d+|SB-REG-\d+\/\d+-DRAFT|AIS-\d+(?:\/\d+)?|BIS-TED-\d+\/\d+-DRAFT|IS\s+\d+|[A-Z]{3,}-\d{2,})\b/)?.[1];
     reasons.push(
       `Regulatory update${regRef ? ` (${regRef})` : ""} affecting ${org.industry} certification/compliance (${activeClaim?.applicability_text ?? org.geography}).`,
     );
@@ -303,8 +303,13 @@ export function calculateBusinessRelevance(params: {
   else if (category === "regulation" || activeClaim?.claim_type.startsWith("regulatory")) recommendedAction = "consult compliance";
   else if (category === "safety" || activeClaim?.claim_type === "safety_signal") recommendedAction = "escalate for human review";
   else if (activeClaim?.claim_status === "company_claim" && claimValue.third_party_validated === false) recommendedAction = "request test data";
-  else if (category === "procurement" || activeClaim?.claim_type === "price_change" || activeClaim?.claim_type === "commodity_price") {
+  else if (
+    (category === "procurement" || activeClaim?.claim_type === "price_change" || activeClaim?.claim_type === "commodity_price") &&
+    !/\b(registrations?|retail sales|macro demand|yoy)\b/i.test(lower)
+  ) {
     recommendedAction = /\brecycl/i.test(lower) ? "monitor next notification" : "ask procurement";
+  } else if (/\b(registrations?|retail sales|market stat)\b/i.test(lower)) {
+    recommendedAction = "no action now";
   } else if (competitorHit) recommendedAction = "investigate competitor";
 
   const fullExplanation = `${reasons.join(" ")} [Relevance ${totalScore}/100; Evidence: ${evidenceLabel}]`;
@@ -324,5 +329,79 @@ export function calculateBusinessRelevance(params: {
       assumptions,
       unknowns,
     },
+  };
+}
+
+export interface RupeeExposureResult {
+  readonly extraCostLakhs: number;
+  readonly affectedMwh: number;
+  readonly totalMwh: number;
+  readonly rateCrPerMwh: number;
+  readonly summary: string;
+}
+
+export function calculateRupeeExposure(params: {
+  org: OrganizationRecord;
+  claims: readonly ClaimRecord[];
+  rateCrPerMwh?: number;
+}): RupeeExposureResult | null {
+  const rateCrPerMwh = params.rateCrPerMwh ?? 1.44; // Illustrative ₹1.44 Cr/MWh baseline LFP cell rate
+  const activeClaim =
+    params.claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted") ??
+    params.claims[0];
+  if (!activeClaim) return null;
+
+  let val: Record<string, unknown> = {};
+  try {
+    val = JSON.parse(activeClaim.value_json) as Record<string, unknown>;
+  } catch {
+    val = {};
+  }
+
+  const pct = typeof val.percentage === "number" ? val.percentage : null;
+  if (pct === null || pct === 0) return null;
+
+  // Derive illustrative quarterly tier order book from org.procurement_profile (default VoltPack: 0.6 MWh spot + 2.2 MWh mainline = 2.8 MWh/qtr)
+  const procNums = Array.from(params.org.procurement_profile.matchAll(/(\d+(?:\.\d+)?)\s*MWh/gi))
+    .map((m) => Number(m[1]))
+    .filter((n) => !Number.isNaN(n) && n > 0 && n <= 50);
+
+  const spotMwh = procNums.find((n) => n < 1) ?? 0.6;
+  const mainlineMwh = procNums.find((n) => n >= 1) ?? 2.2;
+  const tiers = [spotMwh, mainlineMwh];
+  const totalMwh = Number((spotMwh + mainlineMwh).toFixed(2));
+
+  const belowOnly = val.applies_below_mwh_only === true;
+  const thresholdMwh = typeof val.threshold_mwh === "number" ? val.threshold_mwh : 1;
+
+  const affectedMwh = Number(
+    tiers
+      .filter((t) => (!belowOnly ? true : t < thresholdMwh))
+      .reduce((acc, n) => acc + n, 0)
+      .toFixed(2),
+  );
+
+  // Convert Cr -> Lakhs (* 100)
+  const extraCostLakhs = Number((affectedMwh * rateCrPerMwh * 100 * (pct / 100)).toFixed(2));
+  const absLakhs = Math.abs(extraCostLakhs);
+  const signWord = extraCostLakhs >= 0 ? `+₹${absLakhs} lakh/qtr` : `-₹${absLakhs} lakh/qtr savings`;
+
+  const supersedesVal =
+    typeof val.replaces_percentage === "number" && val.replaces_percentage !== pct
+      ? Number((totalMwh * rateCrPerMwh * 100 * (val.replaces_percentage / 100)).toFixed(2))
+      : null;
+
+  const beforeNote =
+    supersedesVal !== null ? ` (down from +₹${Math.abs(supersedesVal)} lakh before correction)` : "";
+
+  const summary =
+    `Est. exposure: ${signWord} on ${affectedMwh}/${totalMwh} MWh/qtr${belowOnly ? ` (<${thresholdMwh} MWh spot tier only; ${mainlineMwh} MWh bulk exempt)` : " (all tiers)"}${beforeNote} [illustrative order book @ ₹${rateCrPerMwh} Cr/MWh].`;
+
+  return {
+    extraCostLakhs,
+    affectedMwh,
+    totalMwh,
+    rateCrPerMwh,
+    summary,
   };
 }

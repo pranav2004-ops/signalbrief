@@ -334,9 +334,9 @@ describe("Phase 10: Unseen Entity Generalization, NMC 13% Isolation, Forwarded S
       expect(monRoutine.urgentTriggered).toBe(false);
       expect(monRoutine.telegramStatus).toBe("skipped_non_urgent");
 
-      // Trigger urgent path via <=7d deadline or safety watch
-      const in4Days = new Date(Date.now() + 4 * 86_400_000).toISOString().slice(0, 10);
-      db.prepare("UPDATE regulatory_items SET comment_deadline = ?").run(in4Days);
+      // Trigger urgent path via exact 3-day milestone deadline
+      const in3Days = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      db.prepare("UPDATE regulatory_items SET comment_deadline = ?").run(in3Days);
       const monUrgent = await executeScheduledCycle({
         scheduleId: "monitoring-cycle",
         organizationId: DEMO_ORG_ID,
@@ -415,13 +415,13 @@ describe("Phase 10: Unseen Entity Generalization, NMC 13% Isolation, Forwarded S
     expect(v2Content.actNow.some((i) => i.safetyWatch)).toBe(true);
     expect(v2Content.regulatoryWatch.length).toBeGreaterThanOrEqual(1);
 
-    // Even attempting to mute 'ais-156' must NOT block regulatory safety items
+    // Even attempting to mute 'sb-evb-204' must NOT block regulatory safety items
     applyPlainLanguagePreferenceFeedback(db, {
       organizationId: DEMO_ORG_ID,
-      instruction: "stop showing me ais-156",
+      instruction: "stop showing me sb-evb-204",
     });
     const v3 = generateMorningBriefing(db, DEMO_ORG_ID);
     const v3Content = JSON.parse(v3.content_json) as BriefingContent;
-    expect(v3Content.regulatoryWatch.some((r) => r.title.toLowerCase().includes("ais-156"))).toBe(true);
+    expect(v3Content.regulatoryWatch.some((r) => r.title.toLowerCase().includes("sb-evb-204"))).toBe(true);
   });
 });

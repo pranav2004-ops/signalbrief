@@ -27,7 +27,7 @@ const ENTITY_STOP = new Set([
 ]);
 
 const TECHNICAL_CODES = [
-  "bis-ted-27", "ais-156", "ais 156", "ais-038", "is 17855", "morth", "niti",
+  "sb-reg-27", "sb-evb-204", "sbn-9902", "bis-ted-27", "ais-156", "ais 156", "ais-038", "is 17855", "morth", "niti",
   "vp-2611-c", "cdsco", "fssai",
 ];
 
@@ -73,7 +73,7 @@ export function extractEntitiesAndTopics(text: string): {
   if (/(price|pricing|hike|increase|rise|rising|rate card|cost|कीमत|निचले|गिरावट|नरमी|mwh)/i.test(lower)) {
     topics.push("pricing");
   }
-  if (/(ais-156|ais 156|is 17855|bis|draft|amendment|notification|consultation|regulation|clause|deadline)/i.test(lower)) {
+  if (/(sb-evb-204|sbn-9902|sb-reg-27|ais-156|ais 156|is 17855|bis|draft|amendment|notification|consultation|regulation|clause|deadline)/i.test(lower)) {
     topics.push("regulation");
   }
   if (/(thermal|runaway|safety|recall|defect|batch|temperature|venting|vp-2611)/i.test(lower)) topics.push("safety");

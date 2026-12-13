@@ -24,9 +24,9 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ articleId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { getArticle, getSource } = await import("../../server/database/repositories.js");
-    const { extractClaimsFromArticle } = await import("../../server/claims/extractor.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { getArticle, getSource } = await import("../../../server/database/repositories.js");
+    const { extractClaimsFromArticle } = await import("../../../server/claims/extractor.js");
 
     const db = getDb();
     const article = getArticle(db, articleId);

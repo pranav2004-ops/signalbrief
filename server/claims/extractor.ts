@@ -37,13 +37,15 @@ const ENTITY_STOP_WORDS = new Set([
   "Ministry", "Bureau", "Technical", "Committee", "Document", "Status", "Public",
   "Consultation", "Published", "Comments", "Clause", "Section", "Page", "Annex",
   "Social", "Analyst", "Post", "Internal", "Engineering", "Slack", "Thread", "Summary",
-  "Field", "Service", "Lead", "Seeing", "Independent", "Illustrative", "Demo", "Data",
-  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
-  "January", "February", "March", "April", "May", "June", "July", "August",
-  "September", "October", "November", "December", "Orders", "Order", "Press", "Release",
-  "Electric", "Two", "Three", "Pack", "Packs", "Lithium", "Carbonate", "Spot",
-  "Bengaluru", "Pune", "Hosur", "Mumbai", "Gujarat", "Sanand", "Ningbo", "China",
-  "LFP", "NMC", "BMS", "EV", "OEM", "OEMs", "REESS", "MWh", "kWh", "Q1", "Q2", "Q3", "Q4",
+  "Field", "Service", "Lead", "Seeing", "Hearing", "Clarifying", "Applying", "Regarding",
+  "Following", "Breaking", "Exclusive", "Official", "Major", "Top", "Regional", "Commercial",
+  "Independent", "Illustrative", "Demo", "Data", "Monday", "Tuesday", "Wednesday", "Thursday",
+  "Friday", "Saturday", "Sunday", "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December", "Orders", "Order",
+  "Press", "Release", "Electric", "Two", "Three", "Pack", "Packs", "Lithium", "Carbonate",
+  "Spot", "Vendor", "Chatter", "Bengaluru", "Pune", "Hosur", "Mumbai", "Gujarat", "Sanand",
+  "Ningbo", "China", "LFP", "NMC", "BMS", "EV", "OEM", "OEMs", "REESS", "MWh", "kWh",
+  "Q1", "Q2", "Q3", "Q4",
 ]);
 
 const PRODUCT_PATTERNS: Array<[RegExp, string]> = [
@@ -289,7 +291,7 @@ export function extractClaimsFromArticle(
   const rev = extractRevisionFigures(combined);
   const threshold = extractVolumeThreshold(combined);
   const hasUnnamed = /\b(unnamed|anonymous|sources say|sources familiar|allegedly|rumour|unverified|chatter)\b/i.test(lower);
-  const isRegulatory = /\b(ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|clause\s+\d+|notification no)\b/i.test(lower);
+  const isRegulatory = /\b(sb-evb-\d+|sbn-\d+|sb-reg-\d+|ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|clause\s+\d+|notification no)\b/i.test(lower);
 
   // 1. Regulatory documents (clause / page extraction)
   if (isRegulatory) {
@@ -361,8 +363,13 @@ export function extractClaimsFromArticle(
     ];
   }
 
-  // 3. Pricing / percentage increase/decrease report (works for Voltara 8%, Zentrix 11%, Voltara NMC 13%, etc.)
-  if (rev.currentPct !== null && /\b(price|prices|pricing|hike|increase|rise|rising|decline|drop|low|नरमी|कीमत)\b/i.test(combined)) {
+  // 3. Pricing / percentage increase/decrease report (require explicit pricing/cost wording so retail sales/registration growth is NOT mislabelled as a price change)
+  if (
+    rev.currentPct !== null &&
+    /\b(price|prices|pricing|price hike|price rise|price increase|price adjustment|rate card|tariff|surcharge|discount|कीमत|कीमतों)\b/i.test(
+      combined,
+    )
+  ) {
     const isDrop = /\b(decline|drop|low|fell|cut|नरमी|गिरावट)\b/i.test(combined);
     const signedPct = isDrop && rev.currentPct > 0 ? -rev.currentPct : rev.currentPct;
     const status: ClaimStatus =

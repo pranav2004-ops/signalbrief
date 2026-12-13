@@ -20,6 +20,7 @@ import {
 import { HtmlAdapter } from "./adapters/html-adapter.js";
 import { PdfAdapter } from "./adapters/pdf-adapter.js";
 import { RssAdapter } from "./adapters/rss-adapter.js";
+import { TelegramPublicAdapter } from "./adapters/telegram-public-adapter.js";
 import type { SafeFetchOptions } from "./security.js";
 import type { RawDocument, SourceConfig } from "./types.js";
 
@@ -243,7 +244,9 @@ export async function runSourceIngestion(
         ? new RssAdapter(options.fetchOptions)
         : source.source_type === "pdf"
           ? new PdfAdapter(options.fetchOptions)
-          : new HtmlAdapter(options.fetchOptions);
+          : source.source_type === "telegram_public"
+            ? new TelegramPublicAdapter(options.fetchOptions)
+            : new HtmlAdapter(options.fetchOptions);
 
     const validation = await adapter.validate(config);
     if (!validation.valid) {

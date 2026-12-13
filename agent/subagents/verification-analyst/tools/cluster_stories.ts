@@ -1,1 +1,1 @@
-export { default } from "../../../tools/cluster_stories.js";
+export { default } from "../../../lib/tools/cluster_stories.js";

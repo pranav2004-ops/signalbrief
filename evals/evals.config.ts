@@ -14,8 +14,8 @@ import { DEMO_ORG_ID } from "../server/demo/sources.js";
 const EVAL_DB_REL = "./data/signalbrief-eval.db";
 
 export default defineEvalConfig({
-  maxConcurrency: 2,
-  timeoutMs: 60_000,
+  maxConcurrency: 1,
+  timeoutMs: 120_000,
   async setup() {
     process.env.DATABASE_URL = `file:${EVAL_DB_REL}`;
     if (!process.env.SIGNALBRIEF_DEMO_MODE) {

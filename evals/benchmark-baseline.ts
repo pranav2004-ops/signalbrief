@@ -132,7 +132,7 @@ export async function runReproducibleBenchmark(): Promise<BenchmarkReport> {
 
     const v1 = afterBriefs.find((b) => b.version === 1)!;
     const v2 = afterBriefs.find((b) => b.version === 2)!;
-    const bisReg = regs.find((r) => r.document_number?.includes("BIS-TED-27"));
+    const bisReg = regs.find((r) => r.document_number?.includes("SB-REG-27"));
     const kestrel = stories.find((s) => s.title.toLowerCase().includes("kestrel"))!;
     const safety = stories.find((s) => s.category === "safety")!;
     const oem = stories.find((s) => s.title.toLowerCase().includes("2w oem"))!;
@@ -239,7 +239,7 @@ export async function runReproducibleBenchmark(): Promise<BenchmarkReport> {
       {
         id: "BM-08",
         dimension: "regulatory_extraction",
-        testInputSummary: "24-page Draft AIS-156 PDF (published 2026-12-01, 30 calendar days)",
+        testInputSummary: "24-page Draft SB-EVB-204 PDF (published 2026-12-01, 30 calendar days)",
         expectedOutput: "Draft status, Page 22 Clause 14.3, deterministic deadline 2026-12-31",
         baselineActual: "No page/clause extractor or deterministic date calculation",
         baselinePassed: baseline.extractsPage22And20261231,

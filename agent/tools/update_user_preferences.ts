@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export default defineTool({
   description:
-    "Update organization profile preferences, briefing length, ignored topics, plain-language topic feedback (e.g. 'stop showing me solid-state announcements'), or relevance scoring weights. Automatically re-scores stories for future briefings while protecting safety and regulatory alerts.",
+    "Update organization profile preferences, briefing length, ignored topics, plain-language topic feedback (e.g. 'stop showing me solid-state announcements'), or relevance scoring weights. Call ONLY when the user wants to change future filter settings, NOT for read/list queries like 'What safety signals are tracked?'.",
   inputSchema: z.object({
     organizationId: z.string().min(1).default("org_voltpack_demo"),
     preferredBriefingLength: z.enum(["concise", "standard", "detailed"]).optional(),

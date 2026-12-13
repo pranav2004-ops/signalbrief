@@ -1,1 +1,1 @@
-export { default } from "../../../tools/extract_claims.js";
+export { default } from "../../../lib/tools/extract_claims.js";

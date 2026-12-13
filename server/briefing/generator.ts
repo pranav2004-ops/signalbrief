@@ -11,7 +11,9 @@ import {
   listStories,
   nowIso,
 } from "../database/repositories.js";
+import { listOpenLoops } from "../corrections/engine.js";
 import type { BriefingRecord } from "../domain/types.js";
+import { calculateRupeeExposure } from "../ranking/scorer.js";
 import { formatWhatWouldChangeThis } from "../verification/verifier.js";
 
 export interface BriefingItem {
@@ -31,6 +33,13 @@ export interface BriefingItem {
   readonly safetyWatch: boolean;
   readonly hasCorrection: boolean;
   readonly whatWouldChangeThis: string | null;
+  readonly exposureInRupees?: string | null;
+}
+
+export interface DroppedBriefItem {
+  readonly title: string;
+  readonly reason: string;
+  readonly bucket: "duplicate" | "hype" | "rumour" | "muted" | "low_relevance";
 }
 
 export interface BriefingContent {
@@ -57,6 +66,20 @@ export interface BriefingContent {
     readonly sourceName: string;
     readonly lastError: string;
     readonly consecutiveFailures: number;
+  }>;
+  readonly droppedCounts?: {
+    readonly totalDropped: number;
+    readonly duplicates: number;
+    readonly hype: number;
+    readonly rumours: number;
+    readonly mutedOrLow: number;
+  };
+  readonly droppedItems?: DroppedBriefItem[];
+  readonly openLoops?: Array<{
+    readonly storyId: string;
+    readonly conditionText: string;
+    readonly draftQuestion: string | null;
+    readonly status: string;
   }>;
 }
 
@@ -88,11 +111,22 @@ export function generateMorningBriefing(
     const emergingSignals: BriefingItem[] = [];
     const lowConfidenceWatchlist: BriefingItem[] = [];
     const correctionsSinceLastBrief: BriefingContent["correctionsSinceLastBrief"] = [];
+    const droppedItems: DroppedBriefItem[] = [];
+    let duplicateCollapsedCount = 0;
 
     for (const story of stories) {
       if (story.status === "resolved") continue;
       const detail = getStoryDetail(db, story.id);
       if (!detail) continue;
+
+      if (detail.articles.length > 1) {
+        duplicateCollapsedCount += detail.articles.length - 1;
+        droppedItems.push({
+          title: story.title,
+          reason: `Collapsed ${detail.articles.length - 1} duplicate/repeated article(s) into ${detail.independenceGroupCount} independent lineage.`,
+          bucket: "duplicate",
+        });
+      }
 
       const activeClaim =
         detail.claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted") ??
@@ -100,6 +134,11 @@ export function generateMorningBriefing(
 
       const isProtected = story.safety_watch === 1 || story.category === "regulation" || detail.regulatoryItems.length > 0;
       if (!isProtected && story.relevance_score < 15) {
+        droppedItems.push({
+          title: story.title,
+          reason: `Suppressed by preference/muted topic or outside industry scope (${story.relevance_score}/100).`,
+          bucket: "muted",
+        });
         continue;
       }
 
@@ -110,6 +149,8 @@ export function generateMorningBriefing(
           return [] as string[];
         }
       })();
+
+      const exposure = calculateRupeeExposure({ org, claims: detail.claims });
 
       const item: BriefingItem = {
         storyId: story.id,
@@ -140,6 +181,7 @@ export function generateMorningBriefing(
           subject: activeClaim?.subject,
           isRegulatory: detail.regulatoryItems.length > 0 || story.category === "regulation",
         }),
+        exposureInRupees: exposure?.summary ?? null,
       };
 
       for (const corr of detail.corrections) {
@@ -163,12 +205,41 @@ export function generateMorningBriefing(
         actNow.push(item);
       } else if (story.evidence_label === "Unverified" || (story.evidence_label === "Low" && story.relevance_score < 60)) {
         lowConfidenceWatchlist.push(item);
+        const isHype = activeClaim?.claim_status === "company_claim";
+        droppedItems.push({
+          title: story.title,
+          reason: isHype
+            ? "Held from top brief: company claim lacking independent validation, cost, or timeline."
+            : "Held from top brief: unverified rumour without independent corroboration.",
+          bucket: isHype ? "hype" : "rumour",
+        });
       } else if (story.relevance_score >= 58) {
         importantDevelopments.push(item);
       } else if (story.relevance_score >= 30) {
         emergingSignals.push(item);
+        droppedItems.push({
+          title: story.title,
+          reason: `Lower business relevance (${story.relevance_score}/100).`,
+          bucket: "low_relevance",
+        });
+      } else {
+        droppedItems.push({
+          title: story.title,
+          reason: `Low relevance background noise (${story.relevance_score}/100).`,
+          bucket: "low_relevance",
+        });
       }
     }
+
+    const hypeCount = droppedItems.filter((d) => d.bucket === "hype").length;
+    const rumourCount = droppedItems.filter((d) => d.bucket === "rumour").length;
+    const mutedOrLowCount = droppedItems.filter((d) => d.bucket === "muted" || d.bucket === "low_relevance").length;
+    const openLoops = listOpenLoops(db, organizationId, "open").slice(0, 8).map((l) => ({
+      storyId: l.story_id,
+      conditionText: l.condition_text,
+      draftQuestion: l.draft_question,
+      status: l.status,
+    }));
 
     const monitoringGaps = sources
       .filter((s) => s.consecutive_failures > 0 || s.status_mode === "unavailable")
@@ -196,6 +267,15 @@ export function generateMorningBriefing(
       correctionsSinceLastBrief,
       lowConfidenceWatchlist: lowConfidenceWatchlist.slice(0, 5),
       monitoringGaps,
+      droppedCounts: {
+        totalDropped: duplicateCollapsedCount + hypeCount + rumourCount + mutedOrLowCount,
+        duplicates: duplicateCollapsedCount,
+        hype: hypeCount,
+        rumours: rumourCount,
+        mutedOrLow: mutedOrLowCount,
+      },
+      droppedItems: droppedItems.slice(0, 20),
+      openLoops,
     };
 
     const periodStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

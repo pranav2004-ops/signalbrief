@@ -200,7 +200,7 @@ export function extractRegulatoryItem(params: {
   }> = [];
 
   for (const p of pages) {
-    if (/clause\s+14\.3|thermal|bms|ais-156|exempt|transition|deadline/i.test(p.text_content)) {
+    if (/clause\s+14\.3|thermal|bms|sb-evb-204|ais-156|exempt|transition|deadline/i.test(p.text_content)) {
       relevantSections.push({
         pageNumber: p.page_number,
         sectionHeading: p.section_heading ?? `Page ${p.page_number}`,
@@ -221,13 +221,15 @@ export function extractRegulatoryItem(params: {
     });
   }
 
-  const authority = /bis|bureau of indian standards/i.test(fullText)
-    ? "Bureau of Indian Standards (BIS) / Transport Engineering Division"
-    : /morth|road transport/i.test(fullText)
-      ? "Ministry of Road Transport & Highways (MoRTH)"
-      : /cdsco|fssai/i.test(fullText)
-        ? "CDSCO / FSSAI"
-        : "Issuing Authority Unspecified";
+  const authority = /signalbrief illustrative standards/i.test(fullText)
+    ? "SignalBrief Illustrative Standards Authority (Fictional Demo Panel)"
+    : /bis|bureau of indian standards/i.test(fullText)
+      ? "Bureau of Indian Standards (BIS) / Transport Engineering Division"
+      : /morth|road transport/i.test(fullText)
+        ? "Ministry of Road Transport & Highways (MoRTH)"
+        : /cdsco|fssai/i.test(fullText)
+          ? "CDSCO / FSSAI"
+          : "Issuing Authority Unspecified";
 
   const hasOcrPages = pages.some((p) => p.is_ocr === 1);
   const unreadablePages = pages.filter((p) => p.extraction_quality === "scanned_no_text" || p.extraction_quality === "empty").map((p) => p.page_number);
@@ -269,7 +271,7 @@ export function extractRegulatoryItem(params: {
       ? "Applicable to VoltPack 2W/3W traction packs (< 15 kWh). Excluded for stationary > 50 kWh."
       : "Requires compliance scope verification.",
     affected_products: affectedProducts,
-    affected_geographies: /india|ais-156|bis|cdsco/i.test(fullText) ? "India" : "Unspecified",
+    affected_geographies: /india|sb-evb-204|ais-156|bis|cdsco/i.test(fullText) ? "India" : "Unspecified",
     affected_entities: "EV OEMs, Traction Battery Pack Manufacturers, Testing Agencies",
     exemptions,
     transition_period: transitionPeriod,

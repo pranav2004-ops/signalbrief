@@ -21,7 +21,7 @@ import {
 import type { ArticleRecord, StoryRecord } from "../domain/types.js";
 import { extractClaimsFromArticle, detectHeadlineBodyMismatch } from "../claims/extractor.js";
 import { findBestStoryMatch, isCorrectionLikeDocument } from "../clustering/clusterer.js";
-import { applyCorrectionTransaction } from "../corrections/engine.js";
+import { applyCorrectionTransaction, syncStoryOpenLoop } from "../corrections/engine.js";
 import { BACKGROUND_NOISE_ARTICLES, TUESDAY_DEMO_DOCUMENTS, type DemoFixtureDocument } from "../demo/fixtures.js";
 import { seedProfilesAndSources, seedValidatedLivePublicSources } from "../demo/seed.js";
 import { DEMO_ORG_ID } from "../demo/sources.js";
@@ -31,13 +31,13 @@ import type { RawDocument } from "../ingestion/types.js";
 import { canonicalizeUrl, detectLanguage } from "../normalization/normalize.js";
 import { calculateBusinessRelevance } from "../ranking/scorer.js";
 import { extractRegulatoryItem } from "../regulatory/analyzer.js";
-import { assessStoryEvidence } from "../verification/verifier.js";
+import { assessStoryEvidence, formatWhatWouldChangeThis } from "../verification/verifier.js";
 import { generateMorningBriefing } from "../briefing/generator.js";
 import { enrichLiveIngestedStory, generateArticleSemanticEnrichment } from "../llm/enrichment.js";
 
 function inferCategory(text: string): string {
   const lower = text.toLowerCase();
-  if (/(ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|notification no|regulation|cdsco|fssai)/i.test(lower)) {
+  if (/(sb-evb-204|sbn-9902|sb-reg-27|ais-156|ais 156|is 17855|bis-ted|draft amendment|draft for public consultation|notification no|regulation|cdsco|fssai)/i.test(lower)) {
     return "regulation";
   }
   if (/(vp-2611-c|thermal|runaway|recall)/i.test(lower)) return "safety";
@@ -173,6 +173,23 @@ export function processArticleIntoIntelligence(
         status: match.decision === "review" ? "needs_review" : detail.story.status,
         safetyWatch: relevance.safetyWatch ? 1 : 0,
         lastUpdatedAt: ts,
+      });
+
+      const activeClaimAfter =
+        detail.claims.find((c) => c.claim_status !== "superseded" && c.claim_status !== "retracted") ??
+        detail.claims[0];
+      syncStoryOpenLoop(db, {
+        organizationId,
+        storyId: match.storyId,
+        storyTitle: detail.story.title,
+        targetSupplier: activeClaimAfter?.subject ?? null,
+        conditionText: formatWhatWouldChangeThis({
+          evidenceLabel: evidenceAssess.label,
+          missingEvidence: evidenceAssess.missingEvidence,
+          subject: activeClaimAfter?.subject,
+          isRegulatory: detail.regulatoryItems.length > 0 || detail.story.category === "regulation",
+        }),
+        evidenceLabel: evidenceAssess.label,
       });
 
       if (
@@ -335,6 +352,21 @@ export function processArticleIntoIntelligence(
       status: category === "safety" ? "active" : "developing",
       safetyWatch: relevance.safetyWatch ? 1 : 0,
       lastUpdatedAt: ts,
+    });
+
+    const initialClaim = detail.claims[0];
+    syncStoryOpenLoop(db, {
+      organizationId,
+      storyId,
+      storyTitle,
+      targetSupplier: initialClaim?.subject ?? null,
+      conditionText: formatWhatWouldChangeThis({
+        evidenceLabel: evidenceAssess.label,
+        missingEvidence: evidenceAssess.missingEvidence,
+        subject: initialClaim?.subject,
+        isRegulatory: category === "regulation" || source?.source_type === "pdf",
+      }),
+      evidenceLabel: evidenceAssess.label,
     });
 
     if (relevance.recommendedAction === "monitor next notification" && (evidenceAssess.label === "Unverified" || evidenceAssess.label === "Low")) {

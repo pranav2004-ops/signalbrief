@@ -391,6 +391,33 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_source_fetch_logs_source ON source_fetch_logs(source_id, fetched_at DESC);
     `,
   },
+  {
+    version: 2,
+    name: "002_alert_dedupe_and_open_loops",
+    sql: `
+      CREATE TABLE IF NOT EXISTS sent_alert_keys (
+        alert_key TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        alert_type TEXT NOT NULL,
+        sent_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS open_loops (
+        id TEXT PRIMARY KEY,
+        organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+        condition_text TEXT NOT NULL,
+        target_supplier TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        draft_question TEXT,
+        resolved_note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_open_loops_org_status ON open_loops(organization_id, status);
+    `,
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): number {

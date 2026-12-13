@@ -19,10 +19,10 @@ export default defineTool({
     error: z.string().optional(),
   }),
   async execute({ url, sourceId, organizationId }) {
-    const { getDb } = await import("../../server/database/connection.js");
-    const { HtmlAdapter } = await import("../../server/ingestion/adapters/html-adapter.js");
-    const { persistRawDocument } = await import("../../server/ingestion/service.js");
-    const { processArticleIntoIntelligence } = await import("../../server/pipeline/orchestrator.js");
+    const { getDb } = await import("../../../server/database/connection.js");
+    const { HtmlAdapter } = await import("../../../server/ingestion/adapters/html-adapter.js");
+    const { persistRawDocument } = await import("../../../server/ingestion/service.js");
+    const { processArticleIntoIntelligence } = await import("../../../server/pipeline/orchestrator.js");
 
     const db = getDb();
     const adapter = new HtmlAdapter();

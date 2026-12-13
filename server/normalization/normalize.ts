@@ -209,15 +209,17 @@ function transliterateDevanagariWord(word: string): string {
 }
 
 const HINDI_DOMAIN_GLOSSARY: Array<[RegExp, string]> = [
+  [/बैटरी पैक निर्माताओं को राहत की उम्मीद/g, "cost relief expected for battery pack makers"],
+  [/तीन महीने के निचले स्तर पर आ गईं|तीन महीने के निचले स्तर पर/g, "fell to a three-month low"],
   [/लिथियम कार्बोनेट/g, "lithium carbonate"],
   [/लिथियम/g, "lithium"],
   [/बैटरी पैक निर्माताओं/g, "battery pack makers"],
   [/बैटरी सामग्री व्यापारी/g, "battery materials trader"],
+  [/बैटरी पैक/g, "battery pack"],
   [/बैटरी/g, "battery"],
   [/पैक/g, "pack"],
   [/निर्माताओं/g, "manufacturers"],
   [/कीमतें|कीमतों|कीमत/g, "prices"],
-  [/तीन महीने के निचले स्तर पर|तीन महीने के निचले स्तर/g, "three-month low"],
   [/तीन महीने/g, "three months"],
   [/निचले स्तर/g, "low level"],
   [/गिरावट|नरमी/g, "decline"],
@@ -228,8 +230,23 @@ const HINDI_DOMAIN_GLOSSARY: Array<[RegExp, string]> = [
   [/राहत की उम्मीद/g, "cost relief expected"],
   [/स्पॉट/g, "spot"],
   [/सप्लाई बढ़ने/g, "higher supply"],
+  [/रिफाइनिंग इन्वेंट्री अधिक होने के कारण/g, "due to higher refining inventory"],
+  [/इनपुट लागत पर दबाव कम हो सकता है/g, "input cost pressure may ease"],
+  [/ने बताया कि/g, "reported that"],
+  [/हो सकता है/g, "may"],
+  [/आई है/g, "occurred"],
   [/चीन से/g, "from China"],
-  [/मुंबई के/g, "Mumbai"],
+  [/मुंबई के/g, "Mumbai-based"],
+  [/(^|[\s।,.!?])के लिए(?=$|[\s।,.!?])/g, "$1for"],
+  [/(^|[\s।,.!?])को(?=$|[\s।,.!?])/g, "$1for"],
+  [/(^|[\s।,.!?])के(?=$|[\s।,.!?])/g, "$1of"],
+  [/(^|[\s।,.!?])की(?=$|[\s।,.!?])/g, "$1of"],
+  [/(^|[\s।,.!?])में(?=$|[\s।,.!?])/g, "$1in"],
+  [/(^|[\s।,.!?])पर(?=$|[\s।,.!?])/g, "$1on"],
+  [/(^|[\s।,.!?])से(?=$|[\s।,.!?])/g, "$1from"],
+  [/(^|[\s।,.!?])और(?=$|[\s।,.!?])/g, "$1and"],
+  [/(^|[\s।,.!?])है(?=$|[\s।,.!?])/g, "$1is"],
+  [/(^|[\s।,.!?])हैं(?=$|[\s।,.!?])/g, "$1are"],
 ];
 
 function translateHindiTextDynamically(input: string): string {

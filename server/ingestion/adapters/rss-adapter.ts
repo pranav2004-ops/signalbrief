@@ -26,6 +26,24 @@ function asArray<T>(val: T | T[] | undefined | null): T[] {
   return Array.isArray(val) ? val : [val];
 }
 
+export function unwrapFeedLinkUrl(rawLink: string): string {
+  const trimmed = rawLink.trim();
+  if (!trimmed) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    // Unwrap Google Alerts / Google redirect URLs (`https://www.google.com/url?...&url=https://...`)
+    if (/(?:^|\.)google\.[a-z.]+$/i.test(parsed.hostname) && parsed.pathname === "/url") {
+      const target = parsed.searchParams.get("url") || parsed.searchParams.get("q");
+      if (target && /^https?:\/\//i.test(target)) {
+        return target;
+      }
+    }
+  } catch {
+    // Return original when not a full URL
+  }
+  return trimmed;
+}
+
 function extractTextField(val: unknown): string {
   if (typeof val === "string") return val;
   if (typeof val === "number") return String(val);
@@ -54,7 +72,7 @@ export function parseFeedXml(xmlText: string, source: SourceConfig, fetchedAt: s
   if (channel && channel.item !== undefined) {
     for (const item of asArray(channel.item as Record<string, unknown> | Array<Record<string, unknown>>)) {
       const rawTitle = extractTextField(item.title);
-      const rawLink = extractTextField(item.link) || extractTextField(item.guid);
+      const rawLink = unwrapFeedLinkUrl(extractTextField(item.link) || extractTextField(item.guid));
       const rawDesc = extractTextField(item["content:encoded"]) || extractTextField(item.description);
       const author = extractTextField(item.author) || extractTextField(item["dc:creator"]) || null;
       const pubDate = parseDateSafe(extractTextField(item.pubDate) || extractTextField(item["dc:date"]));
@@ -101,7 +119,7 @@ export function parseFeedXml(xmlText: string, source: SourceConfig, fetchedAt: s
       const rawTitle = extractTextField(entry.title);
       const links = asArray(entry.link as Record<string, unknown> | Array<Record<string, unknown>>);
       const altLink = links.find((l) => l["@_rel"] === "alternate" || !l["@_rel"]) ?? links[0];
-      const rawLink = (altLink?.["@_href"] as string | undefined) ?? extractTextField(entry.id);
+      const rawLink = unwrapFeedLinkUrl((altLink?.["@_href"] as string | undefined) ?? extractTextField(entry.id));
       const rawBody = extractTextField(entry.content) || extractTextField(entry.summary);
       const authorObj = entry.author as Record<string, unknown> | undefined;
       const author = extractTextField(authorObj?.name) || null;

@@ -1,5 +1,5 @@
 """
-Generates the 24-page illustrative fictional BIS/AIS-156 draft consultation PDF
+Generates the 24-page illustrative fictional SB-REG-27 / SB-EVB-204 draft consultation PDF
 for SignalBrief's Tuesday demo dataset (Page 22 contains Clause 14.3).
 """
 import os
@@ -20,12 +20,12 @@ def build_demo_pdf():
         page = doc.new_page(width=595, height=842)
         if page_num == 1:
             text = (
-                "ILLUSTRATIVE DEMO DOCUMENT - NOT AN OFFICIAL GOVERNMENT PUBLICATION\n\n"
-                "BUREAU OF INDIAN STANDARDS / TRANSPORT ENGINEERING DIVISION\n"
-                "Document No: BIS-TED-27/2026-DRAFT\n"
+                "ILLUSTRATIVE FICTIONAL DEMO DOCUMENT - NOT AN OFFICIAL GOVERNMENT PUBLICATION\n\n"
+                "SIGNALBRIEF ILLUSTRATIVE STANDARDS AUTHORITY (FICTIONAL DEMO)\n"
+                "Document No: SB-REG-27/2026-DRAFT\n"
                 "Status: DRAFT FOR PUBLIC CONSULTATION\n"
                 "Publication Date: 2026-12-01\n\n"
-                "Title: Draft Amendments to AIS-156 / IS 17855 Traction Battery Pack\n"
+                "Title: Draft Amendments to SB-EVB-204 / SBN-9902 Traction Battery Pack\n"
                 "Thermal Propagation and Cell Traceability Requirements.\n\n"
                 "Notice: Comments are invited within 30 calendar days of publication\n"
                 "from electric vehicle OEMs, battery pack manufacturers, and testing labs.\n"
@@ -35,7 +35,7 @@ def build_demo_pdf():
                 "Section 2: Scope and Vehicle Categories\n\n"
                 "2.1 This draft amendment applies to Rechargeable Energy Storage Systems (REESS)\n"
                 "used in L1, L2 (electric two-wheelers) and L5 (electric three-wheelers)\n"
-                "certified under AIS-156 and IS 17855.\n"
+                "certified under SB-EVB-204 and SBN-9902.\n"
                 "2.2 Both LFP and NMC battery pack chemistries below 15 kWh are covered.\n"
             )
         elif page_num == 22:
@@ -70,15 +70,15 @@ def build_demo_pdf():
             text = (
                 f"Section {page_num}.1 - Technical Provisions (Illustrative Placeholder Page {page_num})\n\n"
                 f"General mechanical vibration, ingress protection (IP67), and connector\n"
-                f"dielectric test cross-references for AIS-156 / IS 17855 pack assemblies.\n"
-                f"Page {page_num} of 24 - BIS-TED-27/2026-DRAFT.\n"
+                f"dielectric test cross-references for SB-EVB-204 / SBN-9902 pack assemblies.\n"
+                f"Page {page_num} of 24 - SB-REG-27/2026-DRAFT.\n"
             )
 
         page.insert_text((50, 70), text, fontsize=11)
 
     doc.set_metadata({
-        "title": "Draft Amendments to AIS-156 / IS 17855 Battery Pack Safety (Illustrative Demo)",
-        "author": "BIS Technical Committee TED-27 (Illustrative Demo)",
+        "title": "Draft Amendments to SB-EVB-204 / SBN-9902 Battery Pack Safety (Fictional Demo)",
+        "author": "SignalBrief Fictional Standards Demo Panel",
         "creationDate": "D:20261201043000Z",
     })
     doc.save(OUT_PATH)

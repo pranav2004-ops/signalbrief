@@ -24,7 +24,7 @@ import type {
   OrganizationRecord,
 } from "../domain/types.js";
 import { extractClaimsFromArticle } from "../claims/extractor.js";
-import { assessStoryEvidence } from "../verification/verifier.js";
+import { assessStoryEvidence, formatWhatWouldChangeThis } from "../verification/verifier.js";
 import { calculateBusinessRelevance, parseRelevanceWeights } from "../ranking/scorer.js";
 
 export interface CorrectionApplicationResult {
@@ -365,6 +365,20 @@ export function applyCorrectionTransaction(
       lastUpdatedAt: ts,
     });
 
+    const resolvedEvLabel = params.correctionType === "conflicting_primary" ? "Disputed" : evidenceAssess.label;
+    syncStoryOpenLoop(db, {
+      organizationId: detail.story.organization_id,
+      storyId: params.storyId,
+      storyTitle: detail.story.title,
+      targetSupplier: newClaim.subject,
+      conditionText: formatWhatWouldChangeThis({
+        evidenceLabel: resolvedEvLabel,
+        missingEvidence: evidenceAssess.missingEvidence,
+        subject: newClaim.subject,
+      }),
+      evidenceLabel: resolvedEvLabel,
+    });
+
     // Visible correction notification in outbox (requires human approval for external send, shown in UI immediately)
     db.prepare(
       `INSERT INTO notification_outbox (id, organization_id, story_id, briefing_id, channel, recipient, subject, body, status, approval_metadata_json, created_at, updated_at)
@@ -380,13 +394,14 @@ export function applyCorrectionTransaction(
       ts,
     );
 
-    // Forwarded-correction check: alert if any previously drafted/approved/sent external share included this story
+    // Forwarded-correction check: alert ONLY for shares forwarded to OTHER people (never own digests / chat IDs)
+    const ownerChatId = process.env.TELEGRAM_CHAT_ID?.trim() || "";
     const priorExternalShares = db
       .prepare(
         `SELECT id, channel, recipient, subject, status, briefing_id, story_id, approval_metadata_json
          FROM notification_outbox
          WHERE organization_id = ?
-           AND channel IN ('email_ceo_digest', 'slack_digest', 'slack_channel', 'telegram_digest', 'telegram_channel', 'telegram_brief', 'email', 'slack', 'telegram', 'webhook')
+           AND channel IN ('email_ceo_digest', 'slack_digest', 'slack_channel', 'email', 'slack', 'webhook')
            AND status IN ('approved', 'approved_local_simulated', 'approved_simulated_send', 'sent', 'pending_approval')`,
       )
       .all(detail.story.organization_id) as unknown as Array<{
@@ -401,6 +416,16 @@ export function applyCorrectionTransaction(
     }>;
 
     for (const share of priorExternalShares) {
+      const rec = share.recipient.trim();
+      if (
+        !rec ||
+        /^\d+$/.test(rec) ||
+        (ownerChatId && rec === ownerChatId) ||
+        rec.toLowerCase().includes("unconfigured") ||
+        rec.toLowerCase() === "rohan mehta"
+      ) {
+        continue;
+      }
       let referencesStory = share.story_id === params.storyId || share.approval_metadata_json.includes(params.storyId);
       if (!referencesStory && share.briefing_id) {
         const bRow = db
@@ -776,4 +801,82 @@ export function applyPlainLanguagePreferenceFeedback(
       summary,
     };
   });
+}
+
+export interface OpenLoopRecord {
+  id: string;
+  organization_id: string;
+  story_id: string;
+  condition_text: string;
+  target_supplier: string | null;
+  status: "open" | "resolved";
+  draft_question: string | null;
+  resolved_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function syncStoryOpenLoop(
+  db: DatabaseSync,
+  params: {
+    organizationId: string;
+    storyId: string;
+    storyTitle: string;
+    targetSupplier: string | null;
+    conditionText: string | null;
+    evidenceLabel: string;
+  },
+): void {
+  const ts = nowIso();
+  const existing = db
+    .prepare("SELECT * FROM open_loops WHERE organization_id = ? AND story_id = ? LIMIT 1")
+    .get(params.organizationId, params.storyId) as OpenLoopRecord | undefined;
+
+  if (params.evidenceLabel === "High" || !params.conditionText) {
+    if (existing && existing.status === "open") {
+      db.prepare(
+        `UPDATE open_loops SET status = 'resolved', resolved_note = ?, updated_at = ? WHERE id = ?`,
+      ).run(`Condition resolved: evidence grade reached ${params.evidenceLabel}.`, ts, existing.id);
+    }
+    return;
+  }
+
+  const actor = params.targetSupplier?.trim() || "Supplier Account Desk";
+  const draftQuestion = `Hi ${actor} team — regarding "${params.storyTitle}", could you confirm in writing: ${params.conditionText}`;
+
+  if (existing) {
+    db.prepare(
+      `UPDATE open_loops SET condition_text = ?, target_supplier = ?, status = 'open', draft_question = ?, updated_at = ? WHERE id = ?`,
+    ).run(params.conditionText, actor, draftQuestion, ts, existing.id);
+  } else {
+    db.prepare(
+      `INSERT INTO open_loops (id, organization_id, story_id, condition_text, target_supplier, status, draft_question, resolved_note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'open', ?, NULL, ?, ?)`,
+    ).run(createId("loop"), params.organizationId, params.storyId, params.conditionText, actor, draftQuestion, ts, ts);
+  }
+}
+
+export function resolveStoryOpenLoops(
+  db: DatabaseSync,
+  params: { organizationId: string; storyId: string; resolvedNote: string },
+): void {
+  const ts = nowIso();
+  db.prepare(
+    `UPDATE open_loops SET status = 'resolved', resolved_note = ?, updated_at = ? WHERE organization_id = ? AND story_id = ? AND status = 'open'`,
+  ).run(params.resolvedNote, ts, params.organizationId, params.storyId);
+}
+
+export function listOpenLoops(
+  db: DatabaseSync,
+  organizationId: string,
+  status: "open" | "resolved" | "all" = "open",
+): OpenLoopRecord[] {
+  if (status === "all") {
+    return db
+      .prepare("SELECT * FROM open_loops WHERE organization_id = ? ORDER BY updated_at DESC")
+      .all(organizationId) as unknown as OpenLoopRecord[];
+  }
+  return db
+    .prepare("SELECT * FROM open_loops WHERE organization_id = ? AND status = ? ORDER BY updated_at DESC")
+    .all(organizationId, status) as unknown as OpenLoopRecord[];
 }

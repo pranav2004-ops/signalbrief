@@ -385,6 +385,33 @@ export function buildValidatedLivePublicSources(orgId: string = DEMO_ORG_ID): Se
       source_category: "regulation",
       authority_tier: "official_government",
     },
+    {
+      id: "src_live_insideevs",
+      name: "InsideEVs Battery & EV News (Live Public RSS)",
+      source_type: "rss",
+      url: "https://insideevs.com/",
+      feed_url: "https://insideevs.com/rss/news/all/",
+      source_category: "industry_website",
+      authority_tier: "named_reporting",
+    },
+    {
+      id: "src_live_google_alerts",
+      name: "Google Alerts / News — India EV & LFP Battery (Live RSS)",
+      source_type: "rss",
+      url: "https://news.google.com/rss/search?q=EV+battery+LFP+India&hl=en-IN&gl=IN&ceid=IN:en",
+      feed_url: "https://news.google.com/rss/search?q=EV+battery+LFP+India&hl=en-IN&gl=IN&ceid=IN:en",
+      source_category: "industry_website",
+      authority_tier: "named_reporting",
+    },
+    {
+      id: "src_live_telegram_cleantechnica",
+      name: "CleanTechnica Public Telegram Channel (t.me/s/cleantechnica)",
+      source_type: "telegram_public",
+      url: "https://t.me/s/cleantechnica",
+      feed_url: null,
+      source_category: "industry_website",
+      authority_tier: "named_reporting",
+    },
   ];
 
   return entries.map((e) => ({
