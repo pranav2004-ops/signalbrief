@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import { withEve } from "eve/next";
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    "/api/documents/[articleId]/pdf": ["./data/demo/bis-draft-battery-safety-amendment-2026.pdf"],
+  },
   webpack: (config, { isServer }) => {
     config.resolve.extensionAlias = {
       ...(config.resolve.extensionAlias ?? {}),

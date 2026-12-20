@@ -2,6 +2,8 @@
 
 > **Less noise. Earlier signals. Better decisions.**
 
+**Live Deployment (Vercel):** https://signalbrief-mu.vercel.app
+
 SignalBrief is an evidence-backed industry intelligence analyst built on **Vercel `eve` (`^1.11.0`)**, Next.js 16, React 19, TypeScript, SQLite (`node:sqlite`), PyMuPDF, and OpenRouter.
 
 Most news tools summarize 200 articles into disconnected bullets. SignalBrief models **evolving stories and atomic claims**, separates **business relevance (0–100)** from **evidence confidence (`High`, `Moderate`, `Low`, `Unverified`, `Disputed`)**, collapses **repeated anonymous sourcing** into a single lineage, preserves **immutable correction histories** (`8%` -> `3% < 1 MWh`), and verifies **regulatory PDFs down to the exact page and clause**.
@@ -210,15 +212,24 @@ Never commit or share `.env.local` or secret values:
 - `OPENROUTER_API_KEY` — *(Optional)* Leave blank for zero-key **Scripted Offline Demo** mode; set for live OpenRouter inference
 - `OPENROUTER_BASE_URL` — `https://openrouter.ai/api/v1`
 - `SIGNALBRIEF_MODEL` / `SIGNALBRIEF_REASONING_MODEL` / `SIGNALBRIEF_FALLBACK_MODEL` — OpenRouter free/custom model IDs (defaults: `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3.5-super-vl:free`, `openrouter/free`)
-- `DATABASE_URL` — `file:./data/signalbrief.db`
+- `DATABASE_URL` — `file:./data/signalbrief.db` locally (automatically defaults to `file:/tmp/signalbrief.db` on Vercel serverless when unset)
+- `APP_BASE_URL` — `http://localhost:3000` locally (automatically uses `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL` on Vercel when unset)
 - `SIGNALBRIEF_TIMEZONE` — `Asia/Kolkata`
 - `TESSERACT_PATH` — *(Optional)* Path to local Tesseract executable for OCR on scanned image-only PDFs
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET_TOKEN` — *(Optional)* Two-way Telegram delivery and private-chat owner allowlist
 
 ---
 
+## Live Deployment (Vercel)
+
+SignalBrief is deployed on Vercel at **https://signalbrief-mu.vercel.app** (linked to `pranav2004-ops/signalbrief` on `main`):
+- **Serverless SQLite:** Uses `DATABASE_URL=file:/tmp/signalbrief.db` on Vercel so `node:sqlite` writes to the writable `/tmp` directory (ephemeral per warm instance).
+- **Demo Mode:** Runs out-of-the-box with `SIGNALBRIEF_DEMO_MODE=true`; add `OPENROUTER_API_KEY` in Vercel Project Settings -> Environment Variables for live OpenRouter synthesis.
+- **Demo PDF & Fallback:** `/api/documents/[articleId]/pdf` serves the bundled 24-page demo PDF via `outputFileTracingIncludes`, while demo workspace seeding falls back cleanly to embedded `pdfPages` when Python/PyMuPDF is unavailable in serverless Node.js.
+
+---
+
 ## Security, Limitations & Scope
 
 - **Security:** Strict SSRF validation blocks `localhost`, private/link-local IPs, metadata hosts, `file://`, and private redirects (`server/ingestion/security.ts`). Ingested web/RSS/PDF/Slack content is treated strictly as untrusted data. No API keys ever reach client bundles.
-- **Known Limitations:** Free OpenRouter tiers have strict daily quotas (`free-models-per-day`); image-only scanned PDFs mark `scanned_no_text` unless local Tesseract OCR is configured; live Telegram delivery requires a public HTTPS webhook + bot token (otherwise recorded cleanly in `notification_outbox`).
-- **Local-Only Submission:** Built strictly as a locally runnable application and clean source ZIP; cloud deployment is intentionally omitted.
+- **Known Limitations:** Free OpenRouter tiers have strict daily quotas (`free-models-per-day`); image-only scanned PDFs mark `scanned_no_text` unless local Tesseract OCR is configured; live Telegram delivery requires a public HTTPS webhook + bot token (otherwise recorded cleanly in `notification_outbox`); on Vercel serverless, `/tmp/signalbrief.db` resets across cold starts and live PyMuPDF PDF upload extraction requires a Python runtime.

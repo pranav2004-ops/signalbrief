@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
 import { NextResponse } from "next/server";
 import { getInitializedDb } from "@/lib/server-db";
@@ -18,9 +19,12 @@ export async function GET(_request: Request, context: { params: Promise<{ articl
   try {
     const meta = JSON.parse(article.metadata_json || "{}") as { storedPdfPath?: string; filename?: string };
     if (meta.storedPdfPath) {
-      const uploadsDir = resolve(process.cwd(), "data", "uploads");
+      const allowedDirs = [
+        resolve(process.cwd(), "data", "uploads"),
+        resolve(tmpdir(), "signalbrief-uploads"),
+      ];
       const candidate = resolve(process.cwd(), meta.storedPdfPath);
-      if (candidate.startsWith(uploadsDir + sep) && existsSync(candidate)) {
+      if (allowedDirs.some((dir) => candidate.startsWith(dir + sep)) && existsSync(candidate)) {
         pdfPath = candidate;
       }
     }

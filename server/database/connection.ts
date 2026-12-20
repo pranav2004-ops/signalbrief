@@ -5,7 +5,11 @@ import { runMigrations } from "./migrations.js";
 
 export function resolveDatabasePath(databaseUrl?: string): string {
   const candidate = (databaseUrl ?? process.env.DATABASE_URL ?? "").trim();
-  const raw = !candidate || candidate === "undefined" || candidate === "null" ? "file:./data/signalbrief.db" : candidate;
+  const defaultPath =
+    process.env.VERCEL === "1" || process.env.VERCEL === "true"
+      ? "file:/tmp/signalbrief.db"
+      : "file:./data/signalbrief.db";
+  const raw = !candidate || candidate === "undefined" || candidate === "null" ? defaultPath : candidate;
   if (raw === ":memory:" || raw === "file::memory:") {
     return ":memory:";
   }

@@ -390,26 +390,31 @@ export function processArticleIntoIntelligence(
 }
 
 async function fixtureToRawDocument(fixture: DemoFixtureDocument): Promise<RawDocument> {
-  // If this is the demo regulatory PDF and the real 24-page PDF file exists, extract pages via PyMuPDF!
+  // If this is the demo regulatory PDF and the real 24-page PDF file exists, extract pages via PyMuPDF
+  // when Python is available; fall back cleanly to the embedded fixture pages in serverless environments.
   if (fixture.id === "demo-art-3") {
     const pdfPath = resolve(process.cwd(), "data", "demo", "bis-draft-battery-safety-amendment-2026.pdf");
     if (existsSync(pdfPath)) {
-      const pdfBytes = new Uint8Array(readFileSync(pdfPath));
-      const extracted = await extractPdfFromBuffer({
-        bytes: pdfBytes,
-        filename: "bis-draft-battery-safety-amendment-2026.pdf",
-        sourceId: fixture.sourceId,
-        originalUrl: fixture.url,
-        canonicalUrl: canonicalizeUrl(fixture.url),
-        titleOverride: fixture.title,
-        mimeType: "application/pdf",
-      });
-      return {
-        ...extracted,
-        publishedAt: fixture.publishedAt,
-        author: fixture.author,
-        bodyText: `${fixture.body}\n\n${extracted.bodyText}`,
-      };
+      try {
+        const pdfBytes = new Uint8Array(readFileSync(pdfPath));
+        const extracted = await extractPdfFromBuffer({
+          bytes: pdfBytes,
+          filename: "bis-draft-battery-safety-amendment-2026.pdf",
+          sourceId: fixture.sourceId,
+          originalUrl: fixture.url,
+          canonicalUrl: canonicalizeUrl(fixture.url),
+          titleOverride: fixture.title,
+          mimeType: "application/pdf",
+        });
+        return {
+          ...extracted,
+          publishedAt: fixture.publishedAt,
+          author: fixture.author,
+          bodyText: `${fixture.body}\n\n${extracted.bodyText}`,
+        };
+      } catch {
+        // PyMuPDF/Python unavailable (e.g. Vercel Node.js runtime); fall through to fixture.pdfPages
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { getInitializedDb, resolveOrgId } from "@/lib/server-db";
@@ -31,11 +32,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: validation.error }, { status: 400 });
       }
 
-      const uploadsDir = join(process.cwd(), "data", "uploads");
+      const isVercel = process.env.VERCEL === "1" || process.env.VERCEL === "true";
+      const uploadsDir = isVercel ? join(tmpdir(), "signalbrief-uploads") : join(process.cwd(), "data", "uploads");
       mkdirSync(uploadsDir, { recursive: true });
       const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const relPath = join("data", "uploads", safeName);
-      writeFileSync(join(process.cwd(), relPath), bytes);
+      const storedPath = isVercel ? join(uploadsDir, safeName) : join("data", "uploads", safeName);
+      writeFileSync(isVercel ? storedPath : join(process.cwd(), storedPath), bytes);
 
       const doc = await extractPdfFromBuffer({
         bytes,
@@ -48,7 +50,7 @@ export async function POST(request: Request) {
 
       const docWithPath = {
         ...doc,
-        metadata: { ...doc.metadata, storedPdfPath: relPath, userSupplied: true },
+        metadata: { ...doc.metadata, storedPdfPath: storedPath, userSupplied: true },
       };
 
       const persisted = persistRawDocument(db, docWithPath);

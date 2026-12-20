@@ -53,6 +53,12 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     warnings.push("OPENROUTER_API_KEY is not configured; SignalBrief agent running in deterministic mock/demo mode.");
   }
 
+  const vercelOrigin = env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+    ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+    : env.VERCEL_URL?.trim()
+      ? `https://${env.VERCEL_URL.trim()}`
+      : undefined;
+
   return {
     mode,
     hasApiKey,
@@ -61,7 +67,7 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
     model: data.SIGNALBRIEF_MODEL ?? DEFAULT_SIGNALBRIEF_MODEL,
     reasoningModel: data.SIGNALBRIEF_REASONING_MODEL ?? DEFAULT_SIGNALBRIEF_REASONING_MODEL,
     fallbackModel: data.SIGNALBRIEF_FALLBACK_MODEL ?? DEFAULT_SIGNALBRIEF_FALLBACK_MODEL,
-    appBaseUrl: data.APP_BASE_URL ?? "http://localhost:3000",
+    appBaseUrl: data.APP_BASE_URL ?? vercelOrigin ?? "http://localhost:3000",
     warnings,
   };
 }
